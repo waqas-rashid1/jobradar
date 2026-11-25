@@ -28,7 +28,7 @@ const SKILLS_CATALOG: Array<[string, RegExp]> = [
   ["GCP", /\bgcp\b|\bgoogle\s+cloud\b/i],
   ["LLM / GenAI", /\bllm\b|\blarge\s+language\s+model\b|\bgenai\b|\bgenerative\s+ai\b/i],
   ["RLHF / Eval", /\brlhf\b|\bmodel\s+evaluation\b|\bai\s+trainer\b|\bprompt\s+eval/i],
-  ["Data Annotation", /\bdata\s+annotat|\bdata\s+label|\bground\s+truth|\bbounding\s+box|\bsegmentation\b/i],
+  ["Data Annotation", /\bdata\s+annotat|\bdata\s+label|\bbounding\s+box|\b(?:image|semantic|instance|video|lidar|point[\s-]cloud)\s+segmentation\b|\bannotation\s+(?:guideline|tool|task|project)s?\b|\blabel(?:l)?ing\s+(?:tool|task|project)s?\b/i],
   ["Computer Vision", /\bcomputer\s+vision\b|\bopencv\b|\byolo\b|\bcvat\b|\blidar\b/i],
   ["NLP / Transcription", /\bnlp\b|\btranscription\b|\blinguistic\b|\bspeech\b|\basr\b/i],
   ["ICD-10 / CPT (AAPC)", /\bicd-?10\b|\bcpt\b|\bcpc\b|\baapc\b|\bmedical\s+cod/i],
@@ -108,7 +108,7 @@ export function detectAnnotationNeed(title: string, description: string): {
   if (/\b(rlhf|llm|prompt|text\s+annotat|nlp|language\s+model|chatbot\s+eval|rag\s+eval|ai\s+trainer|content\s+label)\b/i.test(combined)) {
     modalities.push("text_nlp_rlhf");
   }
-  if (/\b(image\s+annotat|video\s+annotat|bounding\s+box|polygon|segmentation|computer\s+vision|cvat|roboflow|keypoint)\b/i.test(combined)) {
+  if (/\b(image\s+annotat|video\s+annotat|bounding\s+box|polygon\s+annotat|(?:image|semantic|instance|video)\s+segmentation|computer\s+vision|cvat|roboflow|keypoint\s+annotat)\b/i.test(combined)) {
     modalities.push("image_video_cv");
   }
   if (/\b(audio\s+annotat|speech\s+to\s+text|transcription|asr|tts|voice\s+data|diarization|phonetic)\b/i.test(combined)) {

@@ -42,9 +42,11 @@ describe("search matcher", () => {
     expect(m("ai", "AI Trainer")).toBe(true);
     expect(m("sql", "MySQL admin")).toBe(false);
   });
-  it("matches plurals and word prefixes", () => {
+  it("matches plain inflections but not unrelated longer words", () => {
     expect(m("analysts", "Senior Business Analyst")).toBe(true);
-    expect(m("data", "Database Administrator")).toBe(true);
+    expect(m("engineer", "Engineering Manager")).toBe(true);
+    expect(m("train", "AI Trainer")).toBe(true);
+    expect(m("product manager", "Grafana Productivity Manager")).toBe(false);
   });
   it("expands synonyms", () => {
     expect(m("annotation", "Data Labeling Associate")).toBe(true);
@@ -110,5 +112,19 @@ describe("posted-time filtering", () => {
     );
     expect(out[0].title).toBe("Python Developer");
     expect(jobSearchFields(b).title).toBe("Python Developer");
+  });
+});
+
+import { extractSkills, detectAnnotationNeed } from "@/lib/classifiers/role-and-skills";
+
+describe("annotation skill detection", () => {
+  it("does not tag sales roles that mention customer/market segmentation", () => {
+    const text = "Drive new business. Use customer segmentation and market segmentation to plan territories.";
+    expect(extractSkills(text)).not.toContain("Data Annotation");
+    expect(detectAnnotationNeed("Account Executive", text).isAnnotationRelated).toBe(false);
+  });
+  it("still tags real annotation work", () => {
+    expect(extractSkills("Perform data annotation and bounding box labeling")).toContain("Data Annotation");
+    expect(extractSkills("Image segmentation labeling for CV models")).toContain("Data Annotation");
   });
 });

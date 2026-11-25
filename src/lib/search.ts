@@ -4,8 +4,8 @@
  * Semantics:
  *  - every term must match (AND), not any term (OR), and the terms must be in the
  *    title / company / skills (not just buried in a long description)
- *  - terms match at the start of a word, short terms (<= 3 chars) must match a whole word,
- *    so "ai" no longer matches "email" and "sql" no longer matches "mysql" by accident
+ *  - terms match whole words (plus plain inflections such as analyst/analysts), so "ai" does not
+ *    match "email", "sql" does not match "mysql" and "product" does not match "productivity"
  *  - "exact phrases" in quotes must appear verbatim
  *  - -term or -"phrase" excludes
  *  - small synonym table (annotation <-> labeling, ba <-> business analyst, ...)
@@ -85,18 +85,23 @@ function escapeRegex(s: string): string {
 
 const regexCache = new Map<string, RegExp>();
 
+const SUFFIX = "(?:s|es|ed|er|ers|r|rs|ing|ion|ions|or|ors|ist|ists)?";
+
 function formRegex(form: string): RegExp {
   const cached = regexCache.get(form);
   if (cached) return cached;
   const alnum = /^[a-z0-9 ]+$/.test(form);
-  const body = escapeRegex(form).replace(/ /g, "\\s+");
   let re: RegExp;
   if (!alnum) {
     re = new RegExp(escapeRegex(form), "i");
-  } else if (form.length <= 3 && !form.includes(" ")) {
-    re = new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, "i");
   } else {
-    re = new RegExp(`(?<![a-z0-9])${body}`, "i");
+    const words = form.split(" ").filter(Boolean).map(escapeRegex);
+    const last = words.pop() as string;
+    const head = words.length ? `${words.join("\\s+")}\\s+` : "";
+    // Whole words only (so "product" does not match "productivity" and "ai" does not match
+    // "email"), tolerating plain inflections: analyst/analysts, train/trainer/training.
+    const tail = form.length <= 3 ? `${last}s?` : `${last}${SUFFIX}`;
+    re = new RegExp(`(?<![a-z0-9])${head}${tail}(?![a-z0-9])`, "i");
   }
   if (regexCache.size > 500) regexCache.clear();
   regexCache.set(form, re);
