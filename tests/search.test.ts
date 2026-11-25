@@ -33,6 +33,9 @@ describe("search matcher", () => {
   it("rejects jobs that only mention the words deep in the description", () => {
     expect(m("data annotation", "Account Executive", "we use data and annotation tools somewhere")).toBe(false);
     expect(m("data annotation", "Data Labeling Associate", "annotation guidelines")).toBe(true);
+    expect(m("product manager", "Customer Success Manager", "works with product teams")).toBe(false);
+    expect(m("product manager", "Senior Product Manager")).toBe(true);
+    expect(m("python backend fintech", "Backend Python Engineer", "we build fintech")).toBe(true);
   });
   it("short terms match whole words only", () => {
     expect(m("ai", "Send email to team")).toBe(false);

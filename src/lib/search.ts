@@ -2,7 +2,7 @@
  * Shared search matcher used by the server connectors, the live stream and the client filter.
  *
  * Semantics:
- *  - every term must match (AND), not any term (OR), and at least one term must be in the
+ *  - every term must match (AND), not any term (OR), and the terms must be in the
  *    title / company / skills (not just buried in a long description)
  *  - terms match at the start of a word, short terms (<= 3 chars) must match a whole word,
  *    so "ai" no longer matches "email" and "sql" no longer matches "mysql" by accident
@@ -172,17 +172,21 @@ export function matchesSearch(parsed: ParsedSearch, fields: SearchFields): boole
     if (!formRegex(phrase).test(corpus)) return false;
   }
 
-  // Relevance gate: a job that only mentions the words in passing inside a long description
-  // is not a match. At least one term must appear in the title, company or skills.
-  if (parsed.groups.length > 0 || parsed.phrases.length > 0) {
+  // Relevance gate: terms that only appear in passing inside a long description do not make
+  // a match. Every term must be in the title / company / skills; with 3+ terms one may live
+  // only in the description (e.g. "python backend fintech").
+  const total = parsed.groups.length + parsed.phrases.length;
+  if (total > 0) {
     const strong = [fields.title, fields.company ?? "", (fields.skills ?? []).join(" ")]
       .join(" \n ")
       .toLowerCase();
-    const strongHit =
-      parsed.groups.some((g) => hasAnyForm(strong, g)) ||
-      parsed.phrases.some((p) => formRegex(p).test(strong));
-    if (!strongHit) return false;
+    const strongHits =
+      parsed.groups.filter((g) => hasAnyForm(strong, g)).length +
+      parsed.phrases.filter((p) => formRegex(p).test(strong)).length;
+    const needed = total <= 2 ? total : total - 1;
+    if (strongHits < needed) return false;
   }
+
   for (const ex of parsed.excluded) {
     if (formRegex(ex).test(corpus)) return false;
   }
