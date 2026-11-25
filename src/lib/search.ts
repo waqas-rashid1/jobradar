@@ -2,7 +2,8 @@
  * Shared search matcher used by the server connectors, the live stream and the client filter.
  *
  * Semantics:
- *  - every term must match (AND), not any term (OR)
+ *  - every term must match (AND), not any term (OR), and at least one term must be in the
+ *    title / company / skills (not just buried in a long description)
  *  - terms match at the start of a word, short terms (<= 3 chars) must match a whole word,
  *    so "ai" no longer matches "email" and "sql" no longer matches "mysql" by accident
  *  - "exact phrases" in quotes must appear verbatim
@@ -169,6 +170,18 @@ export function matchesSearch(parsed: ParsedSearch, fields: SearchFields): boole
   }
   for (const phrase of parsed.phrases) {
     if (!formRegex(phrase).test(corpus)) return false;
+  }
+
+  // Relevance gate: a job that only mentions the words in passing inside a long description
+  // is not a match. At least one term must appear in the title, company or skills.
+  if (parsed.groups.length > 0 || parsed.phrases.length > 0) {
+    const strong = [fields.title, fields.company ?? "", (fields.skills ?? []).join(" ")]
+      .join(" \n ")
+      .toLowerCase();
+    const strongHit =
+      parsed.groups.some((g) => hasAnyForm(strong, g)) ||
+      parsed.phrases.some((p) => formRegex(p).test(strong));
+    if (!strongHit) return false;
   }
   for (const ex of parsed.excluded) {
     if (formRegex(ex).test(corpus)) return false;

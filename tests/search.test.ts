@@ -30,6 +30,10 @@ describe("search matcher", () => {
     expect(m("data annotation", "Data Annotation Specialist")).toBe(true);
     expect(m("data annotation", "Data Engineer")).toBe(false);
   });
+  it("rejects jobs that only mention the words deep in the description", () => {
+    expect(m("data annotation", "Account Executive", "we use data and annotation tools somewhere")).toBe(false);
+    expect(m("data annotation", "Data Labeling Associate", "annotation guidelines")).toBe(true);
+  });
   it("short terms match whole words only", () => {
     expect(m("ai", "Send email to team")).toBe(false);
     expect(m("ai", "AI Trainer")).toBe(true);
