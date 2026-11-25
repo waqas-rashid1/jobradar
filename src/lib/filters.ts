@@ -1,0 +1,275 @@
+import type { JobFilterState, JobListing, LeadFilterState, AnnotationLead } from "@/types";
+import { matchesFreshnessWindow } from "@/lib/freshness";
+
+export const DEFAULT_JOB_FILTERS: JobFilterState = {
+  search: "",
+  excludeKeywords: "",
+  freshness: "all",
+  timestampMode: "either",
+  sources: [],
+  geoEligibility: [],
+  onlyPakistanFriendly: false,
+  workplaceTypes: [],
+  roleCategories: [],
+  employmentTypes: [],
+  seniorities: [],
+  onlyWithSalary: false,
+  requiredSkills: [],
+  verificationTiers: [],
+  onlyAnnotationRelated: false,
+  sortBy: "newest",
+};
+
+export const DEFAULT_LEAD_FILTERS: LeadFilterState = {
+  search: "",
+  freshness: "all",
+  timestampMode: "either",
+  modalities: [],
+  signalTypes: [],
+  minUrgency: 0,
+  pipelineStatuses: [],
+  onlyWithPublicEmail: false,
+  onlyWithCareersOrContact: false,
+  sortBy: "urgency_desc",
+};
+
+function annualizedSalary(job: JobListing): number {
+  const val = job.salaryMax ?? job.salaryMin;
+  if (!val) return 0;
+  if (job.salaryPeriod === "hour") return val * 2080;
+  if (job.salaryPeriod === "month") return val * 12;
+  return val;
+}
+
+export function filterAndSortJobs(
+  jobs: JobListing[],
+  f: JobFilterState,
+  nowMs: number = Date.now()
+): JobListing[] {
+  const query = f.search.trim().toLowerCase();
+  const excludes = f.excludeKeywords
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  const filtered = jobs.filter((job) => {
+    if (
+      !matchesFreshnessWindow(
+        job,
+        f.freshness,
+        f.timestampMode,
+        nowMs,
+        f.customSinceIso,
+        f.customUntilIso
+      )
+    ) {
+      return false;
+    }
+    if (f.sources.length > 0 && !f.sources.includes(job.source)) return false;
+    if (f.geoEligibility.length > 0 && !f.geoEligibility.includes(job.geoEligibility)) return false;
+    if (f.onlyPakistanFriendly && !job.pakistanEligible) return false;
+    if (f.workplaceTypes.length > 0 && !f.workplaceTypes.includes(job.workplaceType)) return false;
+    if (f.roleCategories.length > 0 && !f.roleCategories.includes(job.roleCategory)) return false;
+    if (f.employmentTypes.length > 0 && !f.employmentTypes.includes(job.employmentType)) {
+      return false;
+    }
+    if (f.seniorities.length > 0 && !f.seniorities.includes(job.seniority)) return false;
+    if (f.verificationTiers.length > 0 && !f.verificationTiers.includes(job.verificationTier)) {
+      return false;
+    }
+    if (f.onlyWithSalary && !job.salaryMin && !job.salaryMax) return false;
+    if (f.onlyAnnotationRelated && !job.isAnnotationRelated) return false;
+
+    if (f.salaryCurrency && job.salaryCurrency && job.salaryCurrency !== f.salaryCurrency) {
+      return false;
+    }
+    if (f.salaryMin !== undefined && (job.salaryMax ?? job.salaryMin ?? 0) < f.salaryMin) {
+      return false;
+    }
+    if (f.salaryMax !== undefined && (job.salaryMin ?? job.salaryMax ?? Infinity) > f.salaryMax) {
+      return false;
+    }
+
+    if (f.requiredSkills.length > 0) {
+      const lowerSkills = job.skills.map((s) => s.toLowerCase());
+      const haystack = `${job.title} ${job.descriptionSnippet}`.toLowerCase();
+      const allPresent = f.requiredSkills.every(
+        (req) =>
+          lowerSkills.includes(req.toLowerCase()) || haystack.includes(req.toLowerCase())
+      );
+      if (!allPresent) return false;
+    }
+
+    const corpus = `${job.title} ${job.company} ${job.locationRaw} ${job.skills.join(" ")} ${job.descriptionSnippet}`.toLowerCase();
+    if (query) {
+      const terms = query.split(/\s+/).filter(Boolean);
+      if (!terms.every((t) => corpus.includes(t))) return false;
+    }
+    if (excludes.length > 0 && excludes.some((ex) => corpus.includes(ex))) {
+      return false;
+    }
+    return true;
+  });
+
+  const sorted = [...filtered];
+  sorted.sort((a, b) => {
+    if (f.sortBy === "salary_desc") {
+      return annualizedSalary(b) - annualizedSalary(a);
+    }
+    if (f.sortBy === "geo_confidence") {
+      return b.geoConfidence - a.geoConfidence;
+    }
+    if (f.sortBy === "company_asc") {
+      return a.company.localeCompare(b.company);
+    }
+    const ta = Date.parse(a.publishedAt || a.firstSeenAt);
+    const tb = Date.parse(b.publishedAt || b.firstSeenAt);
+    return tb - ta;
+  });
+  return sorted;
+}
+
+export function filterAndSortLeads(
+  leads: AnnotationLead[],
+  f: LeadFilterState,
+  nowMs: number = Date.now()
+): AnnotationLead[] {
+  const query = f.search.trim().toLowerCase();
+  const filtered = leads.filter((lead) => {
+    if (!matchesFreshnessWindow(lead, f.freshness, f.timestampMode, nowMs)) return false;
+    if (f.modalities.length > 0 && !f.modalities.some((m) => lead.modalities.includes(m))) {
+      return false;
+    }
+    if (f.signalTypes.length > 0 && !f.signalTypes.some((s) => lead.signalTypes.includes(s))) {
+      return false;
+    }
+    if (lead.urgencyScore < f.minUrgency) return false;
+    if (f.pipelineStatuses.length > 0 && !f.pipelineStatuses.includes(lead.pipelineStatus)) {
+      return false;
+    }
+    if (f.onlyWithPublicEmail && lead.publicEmails.length === 0) return false;
+    if (f.onlyWithCareersOrContact && !lead.careersUrl && !lead.contactUrl) return false;
+    if (query) {
+      const corpus = `${lead.companyName} ${lead.companyDomain} ${lead.industry || ""} ${lead.signalEvidence.join(" ")} ${lead.modalities.join(" ")}`.toLowerCase();
+      if (!query.split(/\s+/).every((t) => corpus.includes(t))) return false;
+    }
+    return true;
+  });
+
+  const sorted = [...filtered];
+  sorted.sort((a, b) => {
+    if (f.sortBy === "company_asc") return a.companyName.localeCompare(b.companyName);
+    if (f.sortBy === "newest") {
+      return (
+        Date.parse(b.publishedAt || b.firstSeenAt) -
+        Date.parse(a.publishedAt || a.firstSeenAt)
+      );
+    }
+    return b.urgencyScore - a.urgencyScore;
+  });
+  return sorted;
+}
+
+function escapeCsvCell(val: unknown): string {
+  const str = String(val ?? "");
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function jobsToCsv(jobs: JobListing[], delimiter: "," | "\t" = ","): string {
+  const headers = [
+    "Title",
+    "Company",
+    "Source",
+    "GeoEligibility",
+    "PakistanEligible",
+    "WorkplaceType",
+    "Location",
+    "RoleCategory",
+    "EmploymentType",
+    "Seniority",
+    "SalaryMin",
+    "SalaryMax",
+    "SalaryCurrency",
+    "SalaryPeriod",
+    "Skills",
+    "PublishedAt",
+    "TimestampPrecision",
+    "FirstSeenAt",
+    "ApplyURL",
+    "SourceURL",
+    "GeoEvidence",
+  ];
+  const rows = jobs.map((j) =>
+    [
+      j.title,
+      j.company,
+      j.sourceLabel,
+      j.geoEligibility,
+      j.pakistanEligible ? "Yes" : "No",
+      j.workplaceType,
+      j.locationRaw,
+      j.roleCategory,
+      j.employmentType,
+      j.seniority,
+      j.salaryMin ?? "",
+      j.salaryMax ?? "",
+      j.salaryCurrency ?? "",
+      j.salaryPeriod ?? "",
+      j.skills.join("; "),
+      j.publishedAt ?? "",
+      j.timestampPrecision,
+      j.firstSeenAt,
+      j.applyUrl,
+      j.sourceUrl,
+      j.geoEvidence,
+    ]
+      .map((cell) => (delimiter === "\t" ? String(cell ?? "").replace(/[\t\r\n]+/g, " ") : escapeCsvCell(cell)))
+      .join(delimiter)
+  );
+  return [headers.join(delimiter), ...rows].join("\n");
+}
+
+export function leadsToCsv(leads: AnnotationLead[]): string {
+  const headers = [
+    "Company",
+    "Domain",
+    "UrgencyScore",
+    "Modalities",
+    "Signals",
+    "PipelineStatus",
+    "PublicEmails",
+    "WebsiteURL",
+    "CareersURL",
+    "ContactURL",
+    "LinkedInURL",
+    "GitHubURL",
+    "HuggingFaceURL",
+    "Evidence",
+    "FirstSeenAt",
+  ];
+  const rows = leads.map((l) =>
+    [
+      l.companyName,
+      l.companyDomain,
+      l.urgencyScore,
+      l.modalities.join("; "),
+      l.signalTypes.join("; "),
+      l.pipelineStatus,
+      l.publicEmails.join("; "),
+      l.websiteUrl,
+      l.careersUrl ?? "",
+      l.contactUrl ?? "",
+      l.linkedinUrl ?? "",
+      l.githubUrl ?? "",
+      l.huggingfaceUrl ?? "",
+      l.signalEvidence.join(" | "),
+      l.firstSeenAt,
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  return [headers.join(","), ...rows].join("\n");
+}

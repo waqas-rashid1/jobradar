@@ -1,0 +1,907 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  Briefcase,
+  CheckCircle2,
+  Cpu,
+  Download,
+  ExternalLink,
+  Globe,
+  LayoutGrid,
+  Link2,
+  List,
+  Pause,
+  Play,
+  Radar,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
+import type {
+  AnnotationLead,
+  JobFilterState,
+  JobListing,
+  LLMRuntimeConfig,
+  PlatformId,
+  ScrapeRunResult,
+} from "@/types";
+import { DEFAULT_JOB_FILTERS, filterAndSortJobs, jobsToCsv } from "@/lib/filters";
+import { deduplicateJobs } from "@/lib/dedup";
+import { formatLiveAge } from "@/lib/freshness";
+import {
+  loadJobsFromBrowser,
+  loadLeadsFromBrowser,
+  loadSavedLLMConfig,
+  saveJobsToBrowser,
+  saveLeadsToBrowser,
+  saveLLMConfig,
+} from "@/lib/storage/browser-db";
+import { mergeLeads } from "@/lib/leads/annotation-discovery";
+import { FilterSidebar } from "@/components/FilterSidebar";
+import { JobInspectorDrawer } from "@/components/JobInspectorDrawer";
+import { LeadsWorkspace } from "@/components/LeadsWorkspace";
+import { SettingsAndBridgeModal } from "@/components/SettingsAndBridgeModal";
+
+const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
+  "hiring_cafe",
+  "greenhouse",
+  "lever",
+  "ashby",
+  "himalayas",
+  "remoteok",
+  "arbeitnow",
+  "jobicy",
+  "dice",
+  "simplyhired",
+  "workforgood",
+  "flexa",
+  "diversityjobs",
+  "aapc",
+  "linkedin",
+  "wellfound",
+  "weworkremotely",
+];
+
+const TIER2_PLAYWRIGHT_PLATFORMS: PlatformId[] = [
+  "indeed",
+  "ziprecruiter",
+  "glassdoor",
+  "monster",
+  "careerbuilder",
+  "jobright",
+  "idealist",
+  "powertofly",
+  "aquent",
+  "theladders",
+];
+
+function downloadTextFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function GlobalPulseApp() {
+  const [activeTab, setActiveTab] = useState<"jobs" | "leads">("jobs");
+  const [jobs, setJobs] = useState<JobListing[]>([]);
+  const [leads, setLeads] = useState<AnnotationLead[]>([]);
+  const [filters, setFilters] = useState<JobFilterState>({
+    ...DEFAULT_JOB_FILTERS,
+    onlyPakistanFriendly: true,
+    workplaceTypes: ["remote"],
+  });
+  const [scrapeQuery, setScrapeQuery] = useState("business analyst");
+  const [customUrlsInput, setCustomUrlsInput] = useState("");
+  const [naturalPrompt, setNaturalPrompt] = useState("");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
+  const [selectedJob, setSelectedJob] = useState<JobListing | null>(null);
+
+  const [scraping, setScraping] = useState(false);
+  const [liveStreaming, setLiveStreaming] = useState(true);
+  const [streamLatencyMs, setStreamLatencyMs] = useState<number | null>(null);
+  const [usePlaywrightLocal, setUsePlaywrightLocal] = useState(false);
+  const [isVercelEnv, setIsVercelEnv] = useState(false);
+  const [storageKind, setStorageKind] = useState<string>("initializing");
+  const [diagnostics, setDiagnostics] = useState<ScrapeRunResult["connectorDiagnostics"]>([]);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  const [llmConfig, setLlmConfig] = useState<LLMRuntimeConfig>({
+    provider: "deterministic",
+    model: "rule-nlp-v1",
+    autoFallback: true,
+    keys: {},
+  });
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalTab, setModalTab] = useState<"llm" | "bridge" | "connectors">("llm");
+
+  useEffect(() => {
+    setLlmConfig(loadSavedLLMConfig());
+  }, []);
+
+  // Live ticking clock: 250ms when inspecting sub-minute windows, 1s otherwise
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const step =
+      filters.freshness === "lt_1s" || filters.freshness === "lt_10s" || filters.freshness === "lt_1m"
+        ? 250
+        : 1000;
+    const id = setInterval(() => setNowMs(Date.now()), step);
+    return () => clearInterval(id);
+  }, [filters.freshness]);
+
+  const mergeIncomingJobs = useCallback((incoming: JobListing[]) => {
+    if (incoming.length === 0) return;
+    setJobs((prev) => {
+      const merged = deduplicateJobs([...incoming, ...prev]);
+      saveJobsToBrowser(merged.slice(0, 800));
+      return merged;
+    });
+  }, []);
+
+  const mergeIncomingLeads = useCallback((incoming: AnnotationLead[]) => {
+    if (incoming.length === 0) return;
+    setLeads((prev) => {
+      const merged = mergeLeads([...incoming, ...prev]);
+      saveLeadsToBrowser(merged.slice(0, 400));
+      return merged;
+    });
+  }, []);
+
+  const runLiveScrape = useCallback(
+    async (overrideQuery?: string) => {
+      setScraping(true);
+      const q = overrideQuery ?? scrapeQuery;
+      const customUrls = customUrlsInput
+        .split(/[\n,\s]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.startsWith("http"));
+
+      const platforms = [...DEFAULT_SCRAPE_PLATFORMS];
+      if (customUrls.length > 0) platforms.push("direct_website");
+      if (usePlaywrightLocal) platforms.push(...TIER2_PLAYWRIGHT_PLATFORMS);
+
+      try {
+        const res = await fetch("/api/scrape", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: q,
+            platforms,
+            customUrls,
+            usePlaywrightOnLocal: usePlaywrightLocal,
+          }),
+        });
+        const data = await res.json();
+        if (Array.isArray(data.jobs)) {
+          mergeIncomingJobs(data.jobs);
+          setStatusBanner(
+            `Fetched ${data.jobs.length} deduplicated listings (${data.connectorDiagnostics?.filter((d: { ok: boolean }) => d.ok).length || 0} active connectors)`
+          );
+        }
+        if (Array.isArray(data.connectorDiagnostics)) {
+          setDiagnostics(data.connectorDiagnostics);
+        }
+        if (data.storage) setStorageKind(data.storage);
+        if (typeof data.isVercel === "boolean") setIsVercelEnv(data.isVercel);
+      } catch (err) {
+        setStatusBanner(
+          `Scrape warning: ${err instanceof Error ? err.message : "Network error"}`
+        );
+      } finally {
+        setScraping(false);
+      }
+    },
+    [scrapeQuery, customUrlsInput, usePlaywrightLocal, mergeIncomingJobs]
+  );
+
+  // Initial hydrate from IndexedDB + Server DB + auto initial live scrape if empty
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [localJobs, localLeads] = await Promise.all([
+        loadJobsFromBrowser(),
+        loadLeadsFromBrowser(),
+      ]);
+      if (!cancelled && localJobs.length > 0) setJobs(localJobs);
+      if (!cancelled && localLeads.length > 0) setLeads(localLeads);
+
+      try {
+        const [srvJobsRes, srvLeadsRes] = await Promise.all([
+          fetch("/api/scrape").then((r) => r.json()),
+          fetch("/api/leads").then((r) => r.json()),
+        ]);
+        if (cancelled) return;
+        if (srvJobsRes.storage) setStorageKind(srvJobsRes.storage);
+        if (typeof srvJobsRes.isVercel === "boolean") setIsVercelEnv(srvJobsRes.isVercel);
+        if (Array.isArray(srvJobsRes.jobs) && srvJobsRes.jobs.length > 0) {
+          mergeIncomingJobs(srvJobsRes.jobs);
+        } else if (localJobs.length === 0) {
+          await runLiveScrape("business analyst");
+        }
+        if (Array.isArray(srvLeadsRes.leads) && srvLeadsRes.leads.length > 0) {
+          mergeIncomingLeads(srvLeadsRes.leads);
+        }
+      } catch {
+        if (!cancelled && localJobs.length === 0) {
+          await runLiveScrape("business analyst");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // SSE Live Real-Time Stream (< 1s detection)
+  const eventSourceRef = useRef<EventSource | null>(null);
+  useEffect(() => {
+    if (!liveStreaming) {
+      eventSourceRef.current?.close();
+      eventSourceRef.current = null;
+      return;
+    }
+
+    const url = `/api/stream/live?query=${encodeURIComponent(
+      scrapeQuery || "business analyst"
+    )}&intervalMs=2200`;
+    const es = new EventSource(url);
+    eventSourceRef.current = es;
+
+    es.addEventListener("jobs", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (Array.isArray(parsed.jobs)) mergeIncomingJobs(parsed.jobs);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener("leads", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (Array.isArray(parsed.leads)) mergeIncomingLeads(parsed.leads);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener("pulse", (ev) => {
+      try {
+        const parsed = JSON.parse((ev as MessageEvent).data);
+        if (typeof parsed.latencyMs === "number") setStreamLatencyMs(parsed.latencyMs);
+      } catch {
+        // ignore
+      }
+    });
+
+    return () => {
+      es.close();
+      eventSourceRef.current = null;
+    };
+  }, [liveStreaming, scrapeQuery, mergeIncomingJobs, mergeIncomingLeads]);
+
+  const filteredJobs = useMemo(
+    () => filterAndSortJobs(jobs, filters, nowMs),
+    [jobs, filters, nowMs]
+  );
+
+  const subSecondCount = useMemo(
+    () =>
+      jobs.filter(
+        (j) =>
+          nowMs - Date.parse(j.firstSeenAt) <= 10_000 ||
+          (j.publishedAt ? nowMs - Date.parse(j.publishedAt) <= 60_000 : false)
+      ).length,
+    [jobs, nowMs]
+  );
+
+  const pakistanEligibleCount = useMemo(
+    () => jobs.filter((j) => j.pakistanEligible).length,
+    [jobs]
+  );
+
+  async function handleNaturalLlmFilter() {
+    if (!naturalPrompt.trim()) return;
+    try {
+      const res = await fetch("/api/llm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "translate_query",
+          config: llmConfig,
+          query: naturalPrompt,
+        }),
+      });
+      const data = await res.json();
+      if (data.patch) {
+        setFilters((prev) => ({ ...prev, ...data.patch }));
+        setStatusBanner(data.summary);
+        if (data.patch.search) {
+          setScrapeQuery(data.patch.search);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  function applyQuickPreset(
+    preset:
+      | "ba_global"
+      | "realtime_1m"
+      | "ai_ml"
+      | "annotation"
+      | "aapc"
+      | "all_remote"
+  ) {
+    if (preset === "ba_global") {
+      setScrapeQuery("business analyst");
+      setFilters({
+        ...DEFAULT_JOB_FILTERS,
+        onlyPakistanFriendly: true,
+        workplaceTypes: ["remote"],
+        roleCategories: ["business_analyst", "tech_analyst"],
+      });
+    } else if (preset === "realtime_1m") {
+      setFilters({
+        ...DEFAULT_JOB_FILTERS,
+        freshness: "lt_1m",
+        timestampMode: "either",
+      });
+    } else if (preset === "ai_ml") {
+      setScrapeQuery("AI analyst machine learning");
+      setFilters({
+        ...DEFAULT_JOB_FILTERS,
+        onlyPakistanFriendly: true,
+        roleCategories: ["data_ai", "annotation_labeling"],
+      });
+      runLiveScrape("AI analyst machine learning");
+    } else if (preset === "annotation") {
+      setScrapeQuery("data annotation labeling RLHF");
+      setFilters({
+        ...DEFAULT_JOB_FILTERS,
+        onlyAnnotationRelated: true,
+      });
+      runLiveScrape("data annotation labeling RLHF");
+    } else if (preset === "aapc") {
+      setScrapeQuery("medical coding CPC");
+      setFilters({
+        ...DEFAULT_JOB_FILTERS,
+        roleCategories: ["medical_aapc"],
+      });
+      runLiveScrape("medical coding CPC");
+    } else if (preset === "all_remote") {
+      setFilters({
+        ...DEFAULT_JOB_FILTERS,
+        onlyPakistanFriendly: true,
+        workplaceTypes: ["remote"],
+      });
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#070a11] text-slate-100">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#070a11]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-400 text-slate-950 shadow-lg shadow-cyan-500/20">
+              <Globe className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-bold tracking-tight text-white">
+                  GlobalPulse Scout
+                </h1>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  100% Free • {isVercelEnv ? "Vercel Cloud" : "Localhost"} ({storageKind})
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Real-time 20+ board scraper • Pakistan/Worldwide zero-restriction filter • B2B Annotation Leads
+              </p>
+            </div>
+          </div>
+
+          {/* Primary Workspace Tabs */}
+          <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#0b101b] p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("jobs")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "jobs"
+                  ? "bg-cyan-500 text-slate-950"
+                  : "text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              <Briefcase className="h-3.5 w-3.5" /> Jobs Explorer ({filteredJobs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("leads")}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                activeTab === "leads"
+                  ? "bg-violet-500 text-white"
+                  : "text-slate-300 hover:bg-slate-800"
+              }`}
+            >
+              <Radar className="h-3.5 w-3.5" /> Annotation Leads CRM ({leads.length})
+            </button>
+          </div>
+
+          {/* Live Stream & Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLiveStreaming((s) => !s)}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
+                liveStreaming
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                  : "border-slate-700 bg-slate-900 text-slate-400"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  liveStreaming ? "animate-pulse bg-emerald-400" : "bg-slate-500"
+                }`}
+              />
+              {liveStreaming ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              <span>Live Pulse</span>
+              {streamLatencyMs !== null && (
+                <span className="tabular-nums opacity-75">{streamLatencyMs}ms</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setModalTab("llm");
+                setModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-cyan-300 hover:bg-slate-800"
+            >
+              <Cpu className="h-3.5 w-3.5" /> LLM: {llmConfig.provider}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setModalTab("bridge");
+                setModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              <Terminal className="h-3.5 w-3.5 text-amber-400" /> Playwright & Clip
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1600px] px-4 py-4">
+        {activeTab === "jobs" ? (
+          <div className="space-y-4">
+            {/* Search, Natural Language LLM Filter, Direct URLs & Presets */}
+            <div className="rounded-xl border border-slate-800/90 bg-[#0b101b] p-4 shadow-lg">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                <div className="flex items-center gap-2 lg:col-span-5">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
+                    <input
+                      type="text"
+                      placeholder="Scrape query (e.g. business analyst, AI trainer, SQL)"
+                      value={scrapeQuery}
+                      onChange={(e) => setScrapeQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") runLiveScrape();
+                      }}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={scraping}
+                    onClick={() => runLiveScrape()}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${scraping ? "animate-spin" : ""}`} />
+                    {scraping ? "Scraping..." : "Scrape 20+ Sources"}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 lg:col-span-4">
+                  <div className="relative flex-1">
+                    <Sparkles className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-violet-400" />
+                    <input
+                      type="text"
+                      placeholder="Ask AI filter: e.g. remote BA worldwide > 80k < 1m"
+                      value={naturalPrompt}
+                      onChange={(e) => setNaturalPrompt(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleNaturalLlmFilter();
+                      }}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-violet-400 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleNaturalLlmFilter}
+                    className="shrink-0 rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-2 text-xs font-medium text-violet-200 hover:bg-violet-500/25"
+                  >
+                    Auto-Filter
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 lg:col-span-3">
+                  <div className="relative flex-1">
+                    <Link2 className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-emerald-400" />
+                    <input
+                      type="text"
+                      placeholder="Direct Career URL(s) to extract..."
+                      value={customUrlsInput}
+                      onChange={(e) => setCustomUrlsInput(e.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 py-2 pr-3 pl-9 text-xs text-slate-100 placeholder:text-slate-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Intent Presets + Stats + Export */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-slate-400">Presets:</span>
+                  {(
+                    [
+                      ["ba_global", "Tech & Business Analysts (Global / PK)"],
+                      ["realtime_1m", "⚡ Real-Time (< 1m / < 1s)"],
+                      ["ai_ml", "AI / ML / Data"],
+                      ["annotation", "Annotation / RLHF Jobs"],
+                      ["aapc", "AAPC Medical Coding"],
+                      ["all_remote", "All Worldwide Remote"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => applyQuickPreset(id)}
+                      className="rounded-md border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200"
+                    >
+                      {label}
+                    </button>
+                  ))}
+
+                  {!isVercelEnv && (
+                    <label className="ml-2 flex cursor-pointer items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200">
+                      <input
+                        type="checkbox"
+                        checked={usePlaywrightLocal}
+                        onChange={(e) => setUsePlaywrightLocal(e.target.checked)}
+                        className="accent-amber-400"
+                      />
+                      Local Playwright (Indeed/Glassdoor/Zip/Jobright)
+                    </label>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-1 text-[11px] tabular-nums text-emerald-300">
+                    <Activity className="h-3 w-3" /> {subSecondCount} fresh
+                  </span>
+                  <span className="rounded bg-cyan-500/10 px-2 py-1 text-[11px] tabular-nums text-cyan-300">
+                    {pakistanEligibleCount} Global/PK
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode((m) => (m === "cards" ? "table" : "cards"))}
+                    className="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
+                  >
+                    {viewMode === "cards" ? (
+                      <>
+                        <List className="h-3.5 w-3.5" /> Table
+                      </>
+                    ) : (
+                      <>
+                        <LayoutGrid className="h-3.5 w-3.5" /> Cards
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile(
+                        `globalpulse-jobs-${Date.now()}.csv`,
+                        jobsToCsv(filteredJobs, ","),
+                        "text/csv;charset=utf-8;"
+                      )
+                    }
+                    className="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                  >
+                    <Download className="h-3 w-3" /> CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile(
+                        `globalpulse-jobs-${Date.now()}.tsv`,
+                        jobsToCsv(filteredJobs, "\t"),
+                        "text/tab-separated-values;charset=utf-8;"
+                      )
+                    }
+                    className="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                  >
+                    <Download className="h-3 w-3" /> Excel TSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadTextFile(
+                        `globalpulse-jobs-${Date.now()}.json`,
+                        JSON.stringify(filteredJobs, null, 2),
+                        "application/json"
+                      )
+                    }
+                    className="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                  >
+                    <Download className="h-3 w-3" /> JSON
+                  </button>
+                </div>
+              </div>
+
+              {/* Filter Input inside Main Search + Diagnostics Link */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <input
+                  type="text"
+                  placeholder="Instant client filter across titles, companies, skills, descriptions..."
+                  value={filters.search}
+                  onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+                  className="min-w-[260px] flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-200"
+                />
+                {statusBanner && <span className="text-[11px] text-cyan-300">{statusBanner}</span>}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalTab("connectors");
+                    setModalOpen(true);
+                  }}
+                  className="text-[11px] text-slate-400 underline hover:text-cyan-300"
+                >
+                  View 30+ Connector Diagnostics
+                </button>
+              </div>
+            </div>
+
+            {/* Split Filter Sidebar + Results */}
+            <div className="flex flex-col gap-4 lg:flex-row">
+              <FilterSidebar
+                filters={filters}
+                onChange={setFilters}
+                allJobs={jobs}
+                filteredCount={filteredJobs.length}
+              />
+
+              <section className="flex-1 space-y-3">
+                {filteredJobs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 bg-[#0b101b] p-12 text-center">
+                    <p className="text-sm font-medium text-slate-200">
+                      No jobs match the current filter combination.
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Try broadening the freshness window (e.g. from &lt;1s to &lt;24h or All Time), turning off strict geo-filter, or running a new scrape.
+                    </p>
+                  </div>
+                ) : viewMode === "cards" ? (
+                  <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+                    {filteredJobs.slice(0, 120).map((job) => (
+                      <article
+                        key={job.id}
+                        onClick={() => setSelectedJob(job)}
+                        className="group cursor-pointer rounded-xl border border-slate-800/90 bg-[#0b101b] p-4 transition hover:border-cyan-500/50 hover:bg-[#0e1422]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-300">
+                                {job.sourceLabel}
+                              </span>
+                              {job.pakistanEligible ? (
+                                <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-300">
+                                  <CheckCircle2 className="h-3 w-3" /> Global / PK
+                                </span>
+                              ) : job.geoEligibility === "country_restricted" ? (
+                                <span className="flex items-center gap-1 rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-300">
+                                  <ShieldAlert className="h-3 w-3" /> Restricted
+                                </span>
+                              ) : (
+                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">
+                                  Check Geo
+                                </span>
+                              )}
+                              {job.isAnnotationRelated && (
+                                <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-violet-300">
+                                  Annotation/RLHF
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="mt-1.5 truncate text-sm font-bold text-slate-100 group-hover:text-cyan-300">
+                              {job.title}
+                            </h3>
+                            <p className="text-xs text-slate-400">
+                              {job.company} • {job.locationRaw}
+                            </p>
+                          </div>
+
+                          <div className="shrink-0 text-right">
+                            <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
+                              {job.publishedAt
+                                ? formatLiveAge(job.publishedAt, nowMs)
+                                : `Seen ${formatLiveAge(job.firstSeenAt, nowMs)}`}
+                            </div>
+                            <div className="mt-0.5 text-[10px] text-slate-500">
+                              {job.timestampPrecision}
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="mt-2 line-clamp-2 text-xs text-slate-400">
+                          {job.descriptionSnippet || job.geoEvidence}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+                          <div className="flex flex-wrap gap-1">
+                            {job.skills.slice(0, 5).map((s) => (
+                              <span
+                                key={s}
+                                className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300"
+                              >
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {(job.salaryMin || job.salaryMax) && (
+                              <span className="text-xs font-semibold tabular-nums text-emerald-300">
+                                {job.salaryCurrency || "$"}
+                                {job.salaryMin?.toLocaleString() || ""}
+                                {job.salaryMax ? `–${job.salaryMax.toLocaleString()}` : ""}
+                                /{job.salaryPeriod === "hour" ? "hr" : "yr"}
+                              </span>
+                            )}
+                            <a
+                              href={job.applyUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex items-center gap-1 rounded bg-cyan-500/15 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500 hover:text-slate-950"
+                            >
+                              Apply <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0b101b]">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead className="border-b border-slate-800 bg-slate-950 text-[11px] uppercase tracking-wider text-slate-400">
+                        <tr>
+                          <th className="p-3">Role & Company</th>
+                          <th className="p-3">Source</th>
+                          <th className="p-3">Geo / Pakistan</th>
+                          <th className="p-3">Salary</th>
+                          <th className="p-3">Age / Seen</th>
+                          <th className="p-3 text-right">Apply</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/70">
+                        {filteredJobs.slice(0, 150).map((job) => (
+                          <tr
+                            key={job.id}
+                            onClick={() => setSelectedJob(job)}
+                            className="cursor-pointer hover:bg-slate-900/70"
+                          >
+                            <td className="p-3">
+                              <div className="font-semibold text-slate-100">{job.title}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {job.company} • {job.locationRaw}
+                              </div>
+                            </td>
+                            <td className="p-3 text-cyan-300">{job.sourceLabel}</td>
+                            <td className="p-3">
+                              {job.pakistanEligible ? (
+                                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                                  Global / PK
+                                </span>
+                              ) : job.geoEligibility === "country_restricted" ? (
+                                <span className="rounded bg-rose-500/15 px-2 py-0.5 text-[11px] text-rose-300">
+                                  Restricted
+                                </span>
+                              ) : (
+                                <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+                                  Unclear
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 tabular-nums text-emerald-300">
+                              {job.salaryMin
+                                ? `${job.salaryCurrency || "USD"} ${job.salaryMin.toLocaleString()}`
+                                : "—"}
+                            </td>
+                            <td className="p-3 tabular-nums text-slate-300">
+                              {formatLiveAge(job.publishedAt || job.firstSeenAt, nowMs)}
+                            </td>
+                            <td className="p-3 text-right">
+                              <a
+                                href={job.applyUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                              >
+                                Apply <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        ) : (
+          <LeadsWorkspace
+            leads={leads}
+            nowMs={nowMs}
+            llmConfig={llmConfig}
+            onAddLeads={mergeIncomingLeads}
+            onUpdateLead={(updated) => {
+              setLeads((prev) => {
+                const next = prev.map((l) => (l.id === updated.id ? updated : l));
+                saveLeadsToBrowser(next);
+                return next;
+              });
+            }}
+          />
+        )}
+      </main>
+
+      <JobInspectorDrawer
+        job={selectedJob}
+        nowMs={nowMs}
+        llmConfig={llmConfig}
+        onClose={() => setSelectedJob(null)}
+        onUpdateJob={(updated) => {
+          setSelectedJob(updated);
+          setJobs((prev) => {
+            const next = prev.map((j) => (j.id === updated.id ? updated : j));
+            saveJobsToBrowser(next);
+            return next;
+          });
+        }}
+      />
+
+      <SettingsAndBridgeModal
+        open={modalOpen}
+        initialTab={modalTab}
+        llmConfig={llmConfig}
+        onSaveLlmConfig={(cfg) => {
+          setLlmConfig(cfg);
+          saveLLMConfig(cfg);
+        }}
+        diagnostics={diagnostics}
+        isVercelEnv={isVercelEnv}
+        onClose={() => setModalOpen(false)}
+      />
+    </div>
+  );
+}

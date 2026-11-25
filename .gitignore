@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Local databases & runtime data
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+
+# Environment files
+.env
+.env*.local
+
+# Logs & Playwright artifacts
+npm-debug.log*
+playwright-report/
+test-results/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts

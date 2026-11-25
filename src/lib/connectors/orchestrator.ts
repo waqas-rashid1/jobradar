@@ -1,0 +1,294 @@
+import type { JobListing, PlatformId, ScrapeRunResult } from "@/types";
+import { CONNECTOR_MAP } from "@/lib/connectors/catalog";
+import {
+  fetchAapcJobs,
+  fetchBestEffortHtmlBoard,
+  fetchDice,
+  fetchDiversityJobs,
+  fetchFlexa,
+  fetchHiringCafe,
+  fetchLinkedInGuest,
+  fetchSimplyHired,
+  fetchWellfoundCloud,
+  fetchWorkForGood,
+} from "@/lib/connectors/boards-cloud";
+import {
+  DEFAULT_ATS_TARGETS,
+  fetchAtsTarget,
+} from "@/lib/connectors/direct-ats";
+import { scrapeDirectCareerUrl } from "@/lib/connectors/http-utils";
+import {
+  fetchArbeitnow,
+  fetchHimalayas,
+  fetchJobicy,
+  fetchRemoteOk,
+  fetchRemotive,
+  fetchWeWorkRemotely,
+} from "@/lib/connectors/open-remote-apis";
+import { deduplicateJobs } from "@/lib/dedup";
+
+export interface ScrapeRequestParams {
+  query: string;
+  platforms: PlatformId[];
+  customUrls?: string[];
+  usePlaywrightOnLocal?: boolean;
+}
+
+const TIER2_PLAYWRIGHT_IDS = new Set<PlatformId>([
+  "indeed",
+  "ziprecruiter",
+  "glassdoor",
+  "monster",
+  "careerbuilder",
+  "jobright",
+  "idealist",
+  "powertofly",
+  "aquent",
+  "theladders",
+]);
+
+async function runSingleCloudConnector(
+  source: PlatformId,
+  query: string,
+  customUrls: string[]
+): Promise<{ jobs: JobListing[]; message?: string }> {
+  switch (source) {
+    case "hiring_cafe":
+      return { jobs: await fetchHiringCafe(query) };
+    case "linkedin":
+      return { jobs: await fetchLinkedInGuest(query) };
+    case "dice":
+      return { jobs: await fetchDice(query) };
+    case "simplyhired":
+      return { jobs: await fetchSimplyHired(query) };
+    case "aapc":
+      return { jobs: await fetchAapcJobs(query) };
+    case "wellfound":
+      return { jobs: await fetchWellfoundCloud(query) };
+    case "workforgood":
+      return { jobs: await fetchWorkForGood(query) };
+    case "flexa":
+      return { jobs: await fetchFlexa(query) };
+    case "diversityjobs":
+      return { jobs: await fetchDiversityJobs(query) };
+    case "idealist":
+      return {
+        jobs: await fetchBestEffortHtmlBoard(
+          "idealist",
+          "Idealist",
+          `https://www.idealist.org/en/jobs?q=${encodeURIComponent(query)}`,
+          query
+        ),
+      };
+    case "powertofly":
+      return {
+        jobs: await fetchBestEffortHtmlBoard(
+          "powertofly",
+          "PowerToFly",
+          `https://powertofly.com/jobs?keywords=${encodeURIComponent(query)}`,
+          query
+        ),
+      };
+    case "aquent":
+      return {
+        jobs: await fetchBestEffortHtmlBoard(
+          "aquent",
+          "Aquent",
+          "https://aquent.com/find-work/",
+          query
+        ),
+      };
+    case "theladders":
+      return {
+        jobs: await fetchBestEffortHtmlBoard(
+          "theladders",
+          "TheLadders",
+          "https://www.theladders.com/jobs/search-jobs",
+          query
+        ),
+      };
+    case "himalayas":
+      return { jobs: await fetchHimalayas(query) };
+    case "arbeitnow":
+      return { jobs: await fetchArbeitnow(query) };
+    case "remoteok":
+      return { jobs: await fetchRemoteOk(query) };
+    case "jobicy":
+      return { jobs: await fetchJobicy(query) };
+    case "remotive":
+      return { jobs: await fetchRemotive(query) };
+    case "weworkremotely":
+      return { jobs: await fetchWeWorkRemotely(query) };
+    case "greenhouse":
+    case "lever":
+    case "ashby":
+    case "workable":
+    case "smartrecruiters": {
+      const targets = DEFAULT_ATS_TARGETS.filter((t) => t.ats === source);
+      const settled = await Promise.allSettled(
+        targets.map((t) => fetchAtsTarget(t, query))
+      );
+      const jobs = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+      return { jobs, message: `Scanned ${targets.length} verified ${source} boards` };
+    }
+    case "direct_website": {
+      if (customUrls.length === 0) {
+        return {
+          jobs: [],
+          message: "Provide one or more direct career URLs to extract live JSON-LD & ATS links.",
+        };
+      }
+      const resList = await Promise.allSettled(
+        customUrls.slice(0, 8).map((u) => scrapeDirectCareerUrl(u))
+      );
+      const jobs = resList.flatMap((r) => (r.status === "fulfilled" ? r.value.jobs : []));
+      return { jobs };
+    }
+    default:
+      return {
+        jobs: [],
+        message: "Bot-protected on cloud; enable Local Playwright Worker or Bookmarklet.",
+      };
+  }
+}
+
+export async function runUnifiedScrape(
+  params: ScrapeRequestParams
+): Promise<ScrapeRunResult> {
+  const startedAt = Date.now();
+  const customUrls = params.customUrls ?? [];
+  const uniquePlatforms = Array.from(new Set(params.platforms));
+
+  const cloudPlatforms = uniquePlatforms.filter(
+    (p) =>
+      !TIER2_PLAYWRIGHT_IDS.has(p) ||
+      p === "idealist" ||
+      p === "powertofly" ||
+      p === "aquent" ||
+      p === "theladders"
+  );
+
+  const settled = await Promise.allSettled(
+    cloudPlatforms.map(async (source) => {
+      const t0 = Date.now();
+      const meta = CONNECTOR_MAP.get(source);
+      try {
+        const res = await runSingleCloudConnector(source, params.query, customUrls);
+        return {
+          source,
+          sourceLabel: meta?.name || source,
+          ok: res.jobs.length > 0,
+          count: res.jobs.length,
+          durationMs: Date.now() - t0,
+          modeUsed: "cloud_http" as const,
+          message: res.message,
+          jobs: res.jobs,
+        };
+      } catch (err) {
+        return {
+          source,
+          sourceLabel: meta?.name || source,
+          ok: false,
+          count: 0,
+          durationMs: Date.now() - t0,
+          modeUsed: "error" as const,
+          message: err instanceof Error ? err.message : String(err),
+          jobs: [] as JobListing[],
+        };
+      }
+    })
+  );
+
+  const allJobs: JobListing[] = [];
+  const connectorDiagnostics: ScrapeRunResult["connectorDiagnostics"] = [];
+
+  for (const item of settled) {
+    if (item.status === "fulfilled") {
+      allJobs.push(...item.value.jobs);
+      const { jobs: _drop, ...diag } = item.value;
+      connectorDiagnostics.push(diag);
+    }
+  }
+
+  // Handle Tier 2 Playwright-gated boards + any cloud board that hit anti-bot walls (0 results)
+  const emptyCloudWithPwFallback = connectorDiagnostics
+    .filter((d) => !d.ok && !TIER2_PLAYWRIGHT_IDS.has(d.source))
+    .map((d) => d.source)
+    .filter((id) =>
+      ["hiring_cafe", "simplyhired", "aapc", "workforgood"].includes(id)
+    );
+  const pwNeeded = Array.from(
+    new Set([
+      ...uniquePlatforms.filter((p) => TIER2_PLAYWRIGHT_IDS.has(p)),
+      ...emptyCloudWithPwFallback,
+    ])
+  );
+  const isVercel = Boolean(process.env.VERCEL);
+
+  if (pwNeeded.length > 0 && !isVercel && params.usePlaywrightOnLocal) {
+    try {
+      const { runPlaywrightForPlatforms } = await import(
+        /* webpackIgnore: true */ "../../../worker/playwright-runner"
+      );
+      const pwRes = await runPlaywrightForPlatforms(pwNeeded, params.query);
+      allJobs.push(...pwRes.jobs);
+      for (const d of pwRes.diagnostics) {
+        const meta = CONNECTOR_MAP.get(d.source);
+        const existingIdx = connectorDiagnostics.findIndex(
+          (x) => x.source === d.source
+        );
+        const nextDiag = {
+          source: d.source,
+          sourceLabel: meta?.name || d.source,
+          ok: d.ok,
+          count: d.count,
+          durationMs: Date.now() - startedAt,
+          modeUsed: "local_playwright" as const,
+          message: d.message,
+        };
+        if (existingIdx >= 0) {
+          if (d.ok || !connectorDiagnostics[existingIdx].ok) {
+            connectorDiagnostics[existingIdx] = nextDiag;
+          }
+        } else {
+          connectorDiagnostics.push(nextDiag);
+        }
+      }
+    } catch (err) {
+      for (const id of pwNeeded) {
+        const meta = CONNECTOR_MAP.get(id);
+        connectorDiagnostics.push({
+          source: id,
+          sourceLabel: meta?.name || id,
+          ok: false,
+          count: 0,
+          durationMs: 0,
+          modeUsed: "error",
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  } else {
+    for (const id of pwNeeded) {
+      if (cloudPlatforms.includes(id)) continue;
+      const meta = CONNECTOR_MAP.get(id);
+      connectorDiagnostics.push({
+        source: id,
+        sourceLabel: meta?.name || id,
+        ok: false,
+        count: 0,
+        durationMs: 0,
+        modeUsed: "skipped",
+        message: isVercel
+          ? "Bot-protected on cloud; run `npm run worker` locally or use the 1-Click Bookmarklet to sync."
+          : "Enable 'Local Playwright Worker' toggle to scrape this bot-protected board locally.",
+      });
+    }
+  }
+
+  return {
+    jobs: deduplicateJobs(allJobs),
+    connectorDiagnostics,
+    ranAt: new Date().toISOString(),
+  };
+}
