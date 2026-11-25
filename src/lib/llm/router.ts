@@ -6,6 +6,7 @@ import type {
   LLMRuntimeConfig,
 } from "@/types";
 import { classifyGeoEligibility } from "@/lib/classifiers/geo-eligibility";
+import { parseFreshnessFromText } from "@/lib/freshness";
 
 export interface ProviderPreset {
   id: LLMProviderId;
@@ -245,21 +246,23 @@ export async function translateNaturalQueryToFilters(
   } else if (/\baapc\b|\bmedical\s+cod/.test(lower)) {
     deterministicPatch.roleCategories = ["medical_aapc"];
   }
-  if (/\b<\s*1\s*s|\b1\s*sec|\brealtime\b|\blive\b/.test(lower)) {
-    deterministicPatch.freshness = "lt_1s";
-  } else if (/\b1\s*min|\b<1m\b/.test(lower)) {
-    deterministicPatch.freshness = "lt_1m";
-  } else if (/\b1\s*hr|\b1\s*hour\b/.test(lower)) {
-    deterministicPatch.freshness = "lt_1h";
-  }
+  const freshnessHit = parseFreshnessFromText(query);
+  if (freshnessHit) deterministicPatch.freshness = freshnessHit.window;
   const salMatch = lower.match(/(?:>|above|min(?:imum)?)\s*\$?\s*(\d{2,3})\s*k/);
   if (salMatch) {
     deterministicPatch.salaryMin = Number(salMatch[1]) * 1000;
     deterministicPatch.onlyWithSalary = true;
   }
 
-  const cleanedSearch = query
-    .replace(/\b(remote|worldwide|global|pakistan|no country restriction|jobs?|from)\b/gi, "")
+  const withoutFreshness = freshnessHit
+    ? query.replace(new RegExp(freshnessHit.matched.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), " ")
+    : query;
+  const cleanedSearch = withoutFreshness
+    .replace(
+      /\b(remote|worldwide|global|anywhere|pakistan(?:i)?|friendly|eligible|no country restriction|jobs?|from|posted|uploaded|published|added|newly|new|latest|recent|recently)\b/gi,
+      ""
+    )
+    .replace(/[,;]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (cleanedSearch) deterministicPatch.search = cleanedSearch;

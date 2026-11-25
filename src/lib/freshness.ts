@@ -193,3 +193,72 @@ export function formatLiveAge(iso: string | null, nowMs: number = Date.now()): s
   if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
   return `${Math.floor(diffMs / 86_400_000)}d ago`;
 }
+
+const UNIT_MS: Record<string, number> = {
+  s: 1000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+  w: 604_800_000,
+};
+
+function unitKey(raw: string): keyof typeof UNIT_MS {
+  const u = raw.toLowerCase();
+  if (u.startsWith("sec")) return "s";
+  if (u.startsWith("min")) return "m";
+  if (u.startsWith("h")) return "h";
+  if (u.startsWith("d")) return "d";
+  return "w";
+}
+
+/** Smallest preset window that fully covers `ms`, or "all" when it is larger than 7 days. */
+export function windowForDuration(ms: number): FreshnessWindow {
+  const entries = Object.entries(FRESHNESS_WINDOW_MS) as [FreshnessWindow, number][];
+  entries.sort((a, b) => a[1] - b[1]);
+  for (const [window, windowMs] of entries) {
+    if (ms <= windowMs) return window;
+  }
+  return "all";
+}
+
+/**
+ * Understands natural recency phrases such as "last hour", "past 24 hours",
+ * "posted in the last 5 minutes", "< 1 sec", "3 days ago", "today", "this week",
+ * "realtime". Returns the matched text so callers can strip it from free-text search.
+ */
+export function parseFreshnessFromText(
+  text: string
+): { window: FreshnessWindow; matched: string } | null {
+  const lower = text.toLowerCase();
+
+  const realtime = lower.match(/\b(real[\s-]?time|right now|just now|instant(?:ly)?|live)\b/);
+  if (realtime) return { window: "lt_1s", matched: realtime[0] };
+
+  const symbolic = lower.match(
+    /(?:<|under|less than|within|newer than)\s*(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b/
+  );
+  const relative = lower.match(
+    /\b(?:in the\s+|in\s+)?(?:last|past)\s+(?:(\d+(?:\.\d+)?)\s*)?(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b/
+  );
+  const ago = lower.match(/\b(\d+(?:\.\d+)?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\s+ago\b/);
+  const shortForm = lower.match(/(?:<|under)\s*(\d+)\s*(s|m|h|d|w)\b/);
+
+  const hit = symbolic || relative || ago;
+  if (hit) {
+    const amount = hit[1] ? Number(hit[1]) : 1;
+    return { window: windowForDuration(amount * UNIT_MS[unitKey(hit[2])]), matched: hit[0] };
+  }
+  if (shortForm) {
+    return {
+      window: windowForDuration(Number(shortForm[1]) * UNIT_MS[shortForm[2]]),
+      matched: shortForm[0],
+    };
+  }
+
+  const today = lower.match(/\b(today|last day|past day|24\s*h(?:ours?|rs?)?)\b/);
+  if (today) return { window: "lt_24h", matched: today[0] };
+  const week = lower.match(/\b(this week|last week|past week)\b/);
+  if (week) return { window: "lt_7d", matched: week[0] };
+
+  return null;
+}

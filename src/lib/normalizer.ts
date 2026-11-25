@@ -46,19 +46,54 @@ export interface RawJobInput {
   extraSkills?: string[];
 }
 
-export function stripHtml(raw: string): string {
-  return raw
+const NAMED_ENTITIES: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  rsquo: "'",
+  lsquo: "'",
+  rdquo: '"',
+  ldquo: '"',
+  ndash: "-",
+  mdash: "-",
+  hellip: "...",
+  bull: "•",
+};
+
+function decodeEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec: string) => safeCodePoint(parseInt(dec, 10)))
+    .replace(/&([a-z]+);/gi, (m, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? m);
+}
+
+function safeCodePoint(cp: number): string {
+  try {
+    return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : " ";
+  } catch {
+    return " ";
+  }
+}
+
+function removeTags(input: string): string {
+  return input
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/<\/(p|div|li|h[1-6]|tr|br)>|<br\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, " ");
+}
+
+/**
+ * Plain text from HTML. Some APIs (Greenhouse) return HTML that is itself entity-escaped,
+ * so decode once, strip tags, decode again, then strip any tags the second decode revealed.
+ */
+export function stripHtml(raw: string): string {
+  const once = removeTags(decodeEntities(raw));
+  const twice = removeTags(decodeEntities(once));
+  return twice.replace(/\s+/g, " ").trim();
 }
 
 function stableHash(input: string): string {
