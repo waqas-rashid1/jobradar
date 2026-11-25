@@ -36,7 +36,9 @@ export const DEFAULT_ATS_TARGETS: AtsBoardTarget[] = [
   { ats: "lever", slug: "invisible", companyName: "Invisible Technologies", domain: "invisible.co", focus: "ai_annotation" },
   { ats: "lever", slug: "palantir", companyName: "Palantir", domain: "palantir.com", focus: "enterprise_tech" },
   { ats: "workable", slug: "huggingface", companyName: "Hugging Face", domain: "huggingface.co", focus: "ai_annotation" },
-  { ats: "smartrecruiters", slug: "visa", companyName: "Visa", domain: "visa.com", focus: "enterprise_tech" },
+  { ats: "smartrecruiters", slug: "ServiceNow", companyName: "ServiceNow", domain: "servicenow.com", focus: "enterprise_tech" },
+  { ats: "smartrecruiters", slug: "Experian", companyName: "Experian", domain: "experian.com", focus: "enterprise_tech" },
+  { ats: "smartrecruiters", slug: "Canva", companyName: "Canva", domain: "canva.com", focus: "remote_global" },
 ];
 
 export async function fetchGreenhouseBoard(

@@ -376,7 +376,11 @@ export async function draftOutreachForLead(
   const focus =
     lead.modalities.map((m) => modalityLabels[m] || m).join(", ") ||
     "high-precision dataset curation & evaluation";
-  const topEvidence = lead.signalEvidence[0] || `your active AI/data work at ${lead.companyName}`;
+  const rawEvidence = lead.signalEvidence[0] || `your active AI/data work at ${lead.companyName}`;
+  const topEvidence =
+    rawEvidence.length > 140
+      ? `${rawEvidence.slice(0, 140).replace(/\s+\S*$/, "")}...`
+      : rawEvidence;
 
   const fallbackEmail = `Subject: Supporting ${lead.companyName} with ${focus}\n\nHi ${lead.companyName} team,\n\nI noticed ${topEvidence} and wanted to reach out directly.\n\nWe operate ${senderPitch} with dedicated domain annotators, multi-stage QA consensus, and rapid turnaround across ${focus}. Instead of scaling an internal labeling queue from scratch, teams use us as an on-demand extension with clear accuracy SLAs and sample benchmark runs.\n\nWould you be open to a quick 10-minute chat or a free 100-item pilot sample to see how we match your guidelines?\n\nBest regards,`;
 
