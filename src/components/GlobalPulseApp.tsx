@@ -95,10 +95,13 @@ export function GlobalPulseApp() {
   const [leads, setLeads] = useState<AnnotationLead[]>([]);
   const [filters, setFilters] = useState<JobFilterState>({
     ...DEFAULT_JOB_FILTERS,
+    search: "business analyst",
     onlyPakistanFriendly: true,
     workplaceTypes: ["remote"],
   });
   const [scrapeQuery, setScrapeQuery] = useState("business analyst");
+  // The query that was actually submitted. The live stream follows this (not every keystroke).
+  const [activeQuery, setActiveQuery] = useState("business analyst");
   const [customUrlsInput, setCustomUrlsInput] = useState("");
   const [naturalPrompt, setNaturalPrompt] = useState("");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
@@ -159,6 +162,7 @@ export function GlobalPulseApp() {
     async (overrideQuery?: string, applySearch: boolean = true) => {
       setScraping(true);
       const q = (overrideQuery ?? scrapeQuery).trim();
+      setActiveQuery(q || "business analyst");
       if (applySearch) {
         // The list must show what was searched, not every job ever scraped.
         setFilters((prev) => ({
@@ -259,7 +263,7 @@ export function GlobalPulseApp() {
     }
 
     const url = `/api/stream/live?query=${encodeURIComponent(
-      scrapeQuery || "business analyst"
+      activeQuery || "business analyst"
     )}&intervalMs=2200`;
     const es = new EventSource(url);
     eventSourceRef.current = es;
@@ -295,7 +299,7 @@ export function GlobalPulseApp() {
       es.close();
       eventSourceRef.current = null;
     };
-  }, [liveStreaming, scrapeQuery, mergeIncomingJobs, mergeIncomingLeads]);
+  }, [liveStreaming, activeQuery, mergeIncomingJobs, mergeIncomingLeads]);
 
   const filteredJobs = useMemo(
     () => filterAndSortJobs(jobs, filters, nowMs),
@@ -353,8 +357,10 @@ export function GlobalPulseApp() {
   ) {
     if (preset === "ba_global") {
       setScrapeQuery("business analyst");
+      setActiveQuery("business analyst");
       setFilters({
         ...DEFAULT_JOB_FILTERS,
+        search: "business analyst",
         onlyPakistanFriendly: true,
         workplaceTypes: ["remote"],
         roleCategories: ["business_analyst", "tech_analyst"],
