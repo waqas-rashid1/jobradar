@@ -156,9 +156,17 @@ export function GlobalPulseApp() {
   }, []);
 
   const runLiveScrape = useCallback(
-    async (overrideQuery?: string) => {
+    async (overrideQuery?: string, applySearch: boolean = true) => {
       setScraping(true);
-      const q = overrideQuery ?? scrapeQuery;
+      const q = (overrideQuery ?? scrapeQuery).trim();
+      if (applySearch) {
+        // The list must show what was searched, not every job ever scraped.
+        setFilters((prev) => ({
+          ...prev,
+          search: q,
+          sortBy: q ? "relevance" : prev.sortBy === "relevance" ? "newest" : prev.sortBy,
+        }));
+      }
       const customUrls = customUrlsInput
         .split(/[\n,\s]+/)
         .map((s) => s.trim())
@@ -183,7 +191,7 @@ export function GlobalPulseApp() {
         if (Array.isArray(data.jobs)) {
           mergeIncomingJobs(data.jobs);
           setStatusBanner(
-            `Fetched ${data.jobs.length} deduplicated listings (${data.connectorDiagnostics?.filter((d: { ok: boolean }) => d.ok).length || 0} active connectors)`
+            `"${q}": ${data.jobs.length} matching listings from ${data.connectorDiagnostics?.filter((d: { ok: boolean }) => d.ok).length || 0} connectors`
           );
         }
         if (Array.isArray(data.connectorDiagnostics)) {
@@ -296,13 +304,12 @@ export function GlobalPulseApp() {
 
   const subSecondCount = useMemo(
     () =>
-      jobs.filter(
-        (j) =>
-          nowMs - Date.parse(j.firstSeenAt) <= 10_000 ||
-          (j.publishedAt ? nowMs - Date.parse(j.publishedAt) <= 60_000 : false)
-      ).length,
+      jobs.filter((j) => (j.publishedAt ? nowMs - Date.parse(j.publishedAt) <= 3_600_000 : false))
+        .length,
     [jobs, nowMs]
   );
+
+  const noPostedDateCount = useMemo(() => jobs.filter((j) => !j.publishedAt).length, [jobs]);
 
   const pakistanEligibleCount = useMemo(
     () => jobs.filter((j) => j.pakistanEligible).length,
@@ -327,6 +334,7 @@ export function GlobalPulseApp() {
         setStatusBanner(data.summary);
         if (data.patch.search) {
           setScrapeQuery(data.patch.search);
+          runLiveScrape(data.patch.search, false);
         }
       }
     } catch {
@@ -355,30 +363,30 @@ export function GlobalPulseApp() {
       setFilters({
         ...DEFAULT_JOB_FILTERS,
         freshness: "lt_1m",
-        timestampMode: "either",
+        timestampMode: "published",
       });
     } else if (preset === "ai_ml") {
-      setScrapeQuery("AI analyst machine learning");
+      setScrapeQuery("machine learning");
       setFilters({
         ...DEFAULT_JOB_FILTERS,
         onlyPakistanFriendly: true,
         roleCategories: ["data_ai", "annotation_labeling"],
       });
-      runLiveScrape("AI analyst machine learning");
+      runLiveScrape("machine learning", false);
     } else if (preset === "annotation") {
-      setScrapeQuery("data annotation labeling RLHF");
+      setScrapeQuery("annotation");
       setFilters({
         ...DEFAULT_JOB_FILTERS,
         onlyAnnotationRelated: true,
       });
-      runLiveScrape("data annotation labeling RLHF");
+      runLiveScrape("annotation", false);
     } else if (preset === "aapc") {
-      setScrapeQuery("medical coding CPC");
+      setScrapeQuery("medical coding");
       setFilters({
         ...DEFAULT_JOB_FILTERS,
         roleCategories: ["medical_aapc"],
       });
-      runLiveScrape("medical coding CPC");
+      runLiveScrape("medical coding", false);
     } else if (preset === "all_remote") {
       setFilters({
         ...DEFAULT_JOB_FILTERS,
@@ -593,7 +601,7 @@ export function GlobalPulseApp() {
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-1 text-[11px] tabular-nums text-emerald-300">
-                    <Activity className="h-3 w-3" /> {subSecondCount} fresh
+                    <Activity className="h-3 w-3" /> {subSecondCount} posted &lt; 1h
                   </span>
                   <span className="rounded bg-cyan-500/10 px-2 py-1 text-[11px] tabular-nums text-cyan-300">
                     {pakistanEligibleCount} Global/PK
@@ -665,6 +673,14 @@ export function GlobalPulseApp() {
                   className="min-w-[260px] flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-200"
                 />
                 {statusBanner && <span className="text-[11px] text-cyan-300">{statusBanner}</span>}
+                {filters.freshness !== "all" &&
+                  filters.timestampMode === "published" &&
+                  noPostedDateCount > 0 && (
+                    <span className="text-[11px] text-amber-300">
+                      {noPostedDateCount} jobs hidden: their source gives no posted date (set Timestamp to
+                      &quot;Either&quot; to include them)
+                    </span>
+                  )}
                 <button
                   type="button"
                   onClick={() => {
@@ -739,14 +755,25 @@ export function GlobalPulseApp() {
                           </div>
 
                           <div className="shrink-0 text-right">
-                            <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
-                              {job.publishedAt
-                                ? formatLiveAge(job.publishedAt, nowMs)
-                                : `Seen ${formatLiveAge(job.firstSeenAt, nowMs)}`}
-                            </div>
-                            <div className="mt-0.5 text-[10px] text-slate-500">
-                              {job.timestampPrecision}
-                            </div>
+                            {job.publishedAt ? (
+                              <>
+                                <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
+                                  Posted {formatLiveAge(job.publishedAt, nowMs)}
+                                </div>
+                                <div className="mt-0.5 text-[10px] text-slate-500">
+                                  source date ({job.timestampPrecision})
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                                  Posted date unknown
+                                </div>
+                                <div className="mt-0.5 text-[10px] text-slate-500">
+                                  first seen {formatLiveAge(job.firstSeenAt, nowMs)}
+                                </div>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -836,7 +863,7 @@ export function GlobalPulseApp() {
                                 : "—"}
                             </td>
                             <td className="p-3 tabular-nums text-slate-300">
-                              {formatLiveAge(job.publishedAt || job.firstSeenAt, nowMs)}
+                              {job.publishedAt ? formatLiveAge(job.publishedAt, nowMs) : "unknown"}
                             </td>
                             <td className="p-3 text-right">
                               <a

@@ -237,14 +237,14 @@ export function FilterSidebar({
 
           <div className="pt-1">
             <div className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
-              <Clock className="h-3 w-3" /> Timestamp Reference
+              <Clock className="h-3 w-3" /> Time filter is based on
             </div>
             <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950 p-1">
               {(
                 [
+                  ["published", "Posted"],
+                  ["detected", "First seen"],
                   ["either", "Either"],
-                  ["detected", "Live Seen"],
-                  ["published", "Source Pub"],
                 ] as Array<[TimestampMode, string]>
               ).map(([mode, lbl]) => (
                 <button
@@ -261,6 +261,11 @@ export function FilterSidebar({
                 </button>
               ))}
             </div>
+            <p className="mt-1 text-[10px] leading-snug text-slate-500">
+              <b className="text-slate-400">Posted</b> = when the employer published the job.{" "}
+              <b className="text-slate-400">First seen</b> = when this scraper found it (new scrape =
+              everything looks new).
+            </p>
           </div>
         </Section>
 
@@ -588,6 +593,7 @@ export function FilterSidebar({
               }
               className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
             >
+              <option value="relevance">Best Match</option>
               <option value="newest">Newest First</option>
               <option value="salary_desc">Highest Salary</option>
               <option value="geo_confidence">Best Global/PK Confidence</option>

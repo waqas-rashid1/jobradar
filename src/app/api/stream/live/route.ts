@@ -11,6 +11,7 @@ import {
   extractLeadsFromJobs,
 } from "@/lib/leads/annotation-discovery";
 import { normalizeRawJob, stripHtml } from "@/lib/normalizer";
+import { jobSearchFields, matchesSearch, parseSearchQuery } from "@/lib/search";
 import type { AnnotationLead, JobListing } from "@/types";
 
 export const maxDuration = 300;
@@ -25,6 +26,8 @@ export async function GET(req: Request) {
   const query = searchParams.get("query") || "business analyst";
   const intervalMs = Math.min(10_000, Math.max(900, Number(searchParams.get("intervalMs") || 2000)));
   const maxStreamMs = 240_000;
+  const parsedQuery = parseSearchQuery(query);
+  const queryOk = (j: JobListing) => matchesSearch(parsedQuery, jobSearchFields(j));
 
   const encoder = new TextEncoder();
   const seenJobIds = new Set<string>();
@@ -94,15 +97,12 @@ export async function GET(req: Request) {
               for (const r of items) {
                 if (r.status !== "fulfilled" || !r.value.data) continue;
                 const it = r.value.data;
-                if (it.type !== "job" && it.type !== "story") continue;
                 const title = String(it.title || "");
+                const isJobPost = it.type === "job" || (it.type === "story" && /\bhiring\b|\bis hiring\b/i.test(title));
+                if (!isJobPost) continue;
                 const text = stripHtml(String(it.text || ""));
                 const hay = `${title} ${text}`.toLowerCase();
-                if (
-                  /\b(hiring|analyst|engineer|ai|ml|annotat|label|rlhf|data|remote)\b/.test(
-                    hay
-                  )
-                ) {
+                if (hay.trim().length > 0) {
                   const job = normalizeRawJob({
                     id: `hn_live_${String(it.id)}`,
                     title: title || "HN Live Opportunity",
@@ -122,7 +122,7 @@ export async function GET(req: Request) {
                     firstSeenAt: new Date().toISOString(),
                     verificationTier: "official_board",
                   });
-                  if (!seenJobIds.has(job.id)) {
+                  if (!seenJobIds.has(job.id) && queryOk(job)) {
                     seenJobIds.add(job.id);
                     newJobs.push(job);
                   }
@@ -144,7 +144,7 @@ export async function GET(req: Request) {
               ...(him.status === "fulfilled" ? him.value : []),
             ];
             for (const j of batch) {
-              if (!seenJobIds.has(j.id)) {
+              if (!seenJobIds.has(j.id) && queryOk(j)) {
                 seenJobIds.add(j.id);
                 newJobs.push({ ...j, firstSeenAt: new Date().toISOString() });
               }
@@ -160,7 +160,7 @@ export async function GET(req: Request) {
               ...(liJobs.status === "fulfilled" ? liJobs.value : []),
             ];
             for (const j of batch) {
-              if (!seenJobIds.has(j.id)) {
+              if (!seenJobIds.has(j.id) && queryOk(j)) {
                 seenJobIds.add(j.id);
                 newJobs.push({ ...j, firstSeenAt: new Date().toISOString() });
               }
@@ -183,7 +183,7 @@ export async function GET(req: Request) {
           } else if (mod === 3) {
             const rok = await fetchRemoteOk(query).catch(() => []);
             for (const j of rok) {
-              if (!seenJobIds.has(j.id)) {
+              if (!seenJobIds.has(j.id) && queryOk(j)) {
                 seenJobIds.add(j.id);
                 newJobs.push({ ...j, firstSeenAt: new Date().toISOString() });
               }

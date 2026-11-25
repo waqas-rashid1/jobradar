@@ -204,7 +204,7 @@ export interface JobFilterState {
   requiredSkills: string[];
   verificationTiers: VerificationTier[];
   onlyAnnotationRelated: boolean;
-  sortBy: "newest" | "salary_desc" | "geo_confidence" | "company_asc";
+  sortBy: "newest" | "relevance" | "salary_desc" | "geo_confidence" | "company_asc";
 }
 
 export interface LeadFilterState {

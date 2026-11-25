@@ -26,6 +26,7 @@ import {
   fetchWeWorkRemotely,
 } from "@/lib/connectors/open-remote-apis";
 import { deduplicateJobs } from "@/lib/dedup";
+import { jobSearchFields, matchesSearch, parseSearchQuery } from "@/lib/search";
 
 export interface ScrapeRequestParams {
   query: string;
@@ -158,6 +159,7 @@ export async function runUnifiedScrape(
   const startedAt = Date.now();
   const customUrls = params.customUrls ?? [];
   const uniquePlatforms = Array.from(new Set(params.platforms));
+  const parsedQuery = parseSearchQuery(params.query);
 
   const cloudPlatforms = uniquePlatforms.filter(
     (p) =>
@@ -174,15 +176,25 @@ export async function runUnifiedScrape(
       const meta = CONNECTOR_MAP.get(source);
       try {
         const res = await runSingleCloudConnector(source, params.query, customUrls);
+        // Strict AND search across title/company/skills/description. Direct career URLs the
+        // user pasted explicitly are always kept.
+        const matched =
+          source === "direct_website"
+            ? res.jobs
+            : res.jobs.filter((j) => matchesSearch(parsedQuery, jobSearchFields(j)));
+        const fetchedNote =
+          matched.length !== res.jobs.length
+            ? `${matched.length} of ${res.jobs.length} fetched match "${params.query}"`
+            : undefined;
         return {
           source,
           sourceLabel: meta?.name || source,
-          ok: res.jobs.length > 0,
-          count: res.jobs.length,
+          ok: matched.length > 0,
+          count: matched.length,
           durationMs: Date.now() - t0,
           modeUsed: "cloud_http" as const,
-          message: res.message,
-          jobs: res.jobs,
+          message: [res.message, fetchedNote].filter(Boolean).join(" • ") || undefined,
+          jobs: matched,
         };
       } catch (err) {
         return {
@@ -231,7 +243,9 @@ export async function runUnifiedScrape(
         /* webpackIgnore: true */ "../../../worker/playwright-runner"
       );
       const pwRes = await runPlaywrightForPlatforms(pwNeeded, params.query);
-      allJobs.push(...pwRes.jobs);
+      allJobs.push(
+        ...pwRes.jobs.filter((j) => matchesSearch(parsedQuery, jobSearchFields(j)))
+      );
       for (const d of pwRes.diagnostics) {
         const meta = CONNECTOR_MAP.get(d.source);
         const existingIdx = connectorDiagnostics.findIndex(

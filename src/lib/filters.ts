@@ -1,11 +1,14 @@
 import type { JobFilterState, JobListing, LeadFilterState, AnnotationLead } from "@/types";
 import { matchesFreshnessWindow } from "@/lib/freshness";
+import { jobSearchFields, matchesSearch, parseSearchQuery, searchRelevance } from "@/lib/search";
 
 export const DEFAULT_JOB_FILTERS: JobFilterState = {
   search: "",
   excludeKeywords: "",
   freshness: "all",
-  timestampMode: "either",
+  // "published" = the time the employer/board posted it. "detected" is only when this scraper
+  // first saw it, which makes old jobs look brand new right after a scrape.
+  timestampMode: "published",
   sources: [],
   geoEligibility: [],
   onlyPakistanFriendly: false,
@@ -46,7 +49,7 @@ export function filterAndSortJobs(
   f: JobFilterState,
   nowMs: number = Date.now()
 ): JobListing[] {
-  const query = f.search.trim().toLowerCase();
+  const parsedSearch = parseSearchQuery(f.search);
   const excludes = f.excludeKeywords
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -100,19 +103,26 @@ export function filterAndSortJobs(
       if (!allPresent) return false;
     }
 
-    const corpus = `${job.title} ${job.company} ${job.locationRaw} ${job.skills.join(" ")} ${job.descriptionSnippet}`.toLowerCase();
-    if (query) {
-      const terms = query.split(/\s+/).filter(Boolean);
-      if (!terms.every((t) => corpus.includes(t))) return false;
-    }
-    if (excludes.length > 0 && excludes.some((ex) => corpus.includes(ex))) {
-      return false;
+    if (!parsedSearch.empty && !matchesSearch(parsedSearch, jobSearchFields(job))) return false;
+    if (excludes.length > 0) {
+      const corpus = `${job.title} ${job.company} ${job.locationRaw} ${job.skills.join(" ")} ${job.descriptionSnippet}`.toLowerCase();
+      if (excludes.some((ex) => corpus.includes(ex))) return false;
     }
     return true;
   });
 
+  const relevance = new Map<string, number>();
+  if (f.sortBy === "relevance" && !parsedSearch.empty) {
+    for (const job of filtered) {
+      relevance.set(job.id, searchRelevance(parsedSearch, jobSearchFields(job)));
+    }
+  }
   const sorted = [...filtered];
   sorted.sort((a, b) => {
+    if (f.sortBy === "relevance" && relevance.size > 0) {
+      const diff = (relevance.get(b.id) ?? 0) - (relevance.get(a.id) ?? 0);
+      if (diff !== 0) return diff;
+    }
     if (f.sortBy === "salary_desc") {
       return annualizedSalary(b) - annualizedSalary(a);
     }
@@ -122,8 +132,11 @@ export function filterAndSortJobs(
     if (f.sortBy === "company_asc") {
       return a.company.localeCompare(b.company);
     }
-    const ta = Date.parse(a.publishedAt || a.firstSeenAt);
-    const tb = Date.parse(b.publishedAt || b.firstSeenAt);
+    // Rank by the real posted time. Jobs with no posted date go last (their "first seen" time is
+    // just when we scraped them, so it must not push them above genuinely new postings).
+    const ta = a.publishedAt ? Date.parse(a.publishedAt) : Number.NEGATIVE_INFINITY;
+    const tb = b.publishedAt ? Date.parse(b.publishedAt) : Number.NEGATIVE_INFINITY;
+    if (ta === tb) return Date.parse(b.firstSeenAt) - Date.parse(a.firstSeenAt);
     return tb - ta;
   });
   return sorted;
@@ -134,7 +147,7 @@ export function filterAndSortLeads(
   f: LeadFilterState,
   nowMs: number = Date.now()
 ): AnnotationLead[] {
-  const query = f.search.trim().toLowerCase();
+  const parsedLeadSearch = parseSearchQuery(f.search);
   const filtered = leads.filter((lead) => {
     if (!matchesFreshnessWindow(lead, f.freshness, f.timestampMode, nowMs)) return false;
     if (f.modalities.length > 0 && !f.modalities.some((m) => lead.modalities.includes(m))) {
@@ -149,9 +162,15 @@ export function filterAndSortLeads(
     }
     if (f.onlyWithPublicEmail && lead.publicEmails.length === 0) return false;
     if (f.onlyWithCareersOrContact && !lead.careersUrl && !lead.contactUrl) return false;
-    if (query) {
-      const corpus = `${lead.companyName} ${lead.companyDomain} ${lead.industry || ""} ${lead.signalEvidence.join(" ")} ${lead.modalities.join(" ")}`.toLowerCase();
-      if (!query.split(/\s+/).every((t) => corpus.includes(t))) return false;
+    if (!parsedLeadSearch.empty) {
+      const ok = matchesSearch(parsedLeadSearch, {
+        title: lead.companyName,
+        company: lead.companyDomain,
+        skills: lead.modalities,
+        location: lead.industry || "",
+        description: lead.signalEvidence.join(" "),
+      });
+      if (!ok) return false;
     }
     return true;
   });

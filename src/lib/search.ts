@@ -1,0 +1,218 @@
+/**
+ * Shared search matcher used by the server connectors, the live stream and the client filter.
+ *
+ * Semantics:
+ *  - every term must match (AND), not any term (OR)
+ *  - terms match at the start of a word, short terms (<= 3 chars) must match a whole word,
+ *    so "ai" no longer matches "email" and "sql" no longer matches "mysql" by accident
+ *  - "exact phrases" in quotes must appear verbatim
+ *  - -term or -"phrase" excludes
+ *  - small synonym table (annotation <-> labeling, ba <-> business analyst, ...)
+ *  - filler words that are really filters (remote, worldwide, jobs...) are ignored
+ */
+
+const IGNORED_TERMS = new Set([
+  "job",
+  "jobs",
+  "and",
+  "or",
+  "the",
+  "a",
+  "an",
+  "for",
+  "in",
+  "of",
+  "to",
+  "with",
+  "at",
+  "on",
+  "remote",
+  "remotely",
+  "worldwide",
+  "global",
+  "anywhere",
+  "hiring",
+  "role",
+  "roles",
+  "position",
+  "positions",
+  "opening",
+  "openings",
+  "work",
+]);
+
+const SYNONYMS: Record<string, string[]> = {
+  ba: ["business analyst"],
+  bi: ["business intelligence"],
+  pm: ["product manager", "project manager"],
+  qa: ["quality assurance"],
+  ai: ["artificial intelligence", "machine learning", "llm"],
+  ml: ["machine learning"],
+  llm: ["large language model"],
+  ux: ["user experience"],
+  hr: ["human resources"],
+  sre: ["site reliability"],
+  annotation: ["annotator", "labeling", "labelling"],
+  annotator: ["annotation", "labeling", "labelling"],
+  labeling: ["labelling", "annotation", "annotator"],
+  labelling: ["labeling", "annotation", "annotator"],
+  rlhf: ["reinforcement learning from human feedback", "human feedback"],
+  trainer: ["ai tutor", "model trainer"],
+  coder: ["coding"],
+  coding: ["coder"],
+};
+
+export interface ParsedSearch {
+  /** each entry is a group of alternative forms; every group must match */
+  groups: string[][];
+  phrases: string[];
+  excluded: string[];
+  /** terms for display / relevance, lower-cased */
+  terms: string[];
+  empty: boolean;
+}
+
+function stem(term: string): string {
+  if (term.length > 4 && term.endsWith("ies")) return `${term.slice(0, -3)}y`;
+  if (term.length > 3 && term.endsWith("s") && !term.endsWith("ss")) return term.slice(0, -1);
+  return term;
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const regexCache = new Map<string, RegExp>();
+
+function formRegex(form: string): RegExp {
+  const cached = regexCache.get(form);
+  if (cached) return cached;
+  const alnum = /^[a-z0-9 ]+$/.test(form);
+  const body = escapeRegex(form).replace(/ /g, "\\s+");
+  let re: RegExp;
+  if (!alnum) {
+    re = new RegExp(escapeRegex(form), "i");
+  } else if (form.length <= 3 && !form.includes(" ")) {
+    re = new RegExp(`(?<![a-z0-9])${body}(?![a-z0-9])`, "i");
+  } else {
+    re = new RegExp(`(?<![a-z0-9])${body}`, "i");
+  }
+  if (regexCache.size > 500) regexCache.clear();
+  regexCache.set(form, re);
+  return re;
+}
+
+export function parseSearchQuery(query: string): ParsedSearch {
+  const phrases: string[] = [];
+  const excluded: string[] = [];
+  const groups: string[][] = [];
+  const terms: string[] = [];
+
+  let rest = (query || "").toLowerCase();
+
+  rest = rest.replace(/(-?)"([^"]+)"/g, (_, neg: string, phrase: string) => {
+    const p = phrase.trim().replace(/\s+/g, " ");
+    if (p) (neg ? excluded : phrases).push(p);
+    return " ";
+  });
+
+  for (const raw of rest.split(/[\s,;/|]+/)) {
+    if (!raw) continue;
+    if (raw.startsWith("-") && raw.length > 1) {
+      excluded.push(raw.slice(1));
+      continue;
+    }
+    const cleaned = raw.replace(/^[^a-z0-9+#.]+|[^a-z0-9+#]+$/g, "");
+    if (!cleaned || IGNORED_TERMS.has(cleaned)) continue;
+    const base = stem(cleaned);
+    const forms = new Set<string>([cleaned, base]);
+    for (const syn of SYNONYMS[cleaned] ?? SYNONYMS[base] ?? []) forms.add(syn);
+    groups.push([...forms]);
+    terms.push(cleaned);
+  }
+
+  return {
+    groups,
+    phrases,
+    excluded,
+    terms: [...terms, ...phrases],
+    empty: groups.length === 0 && phrases.length === 0 && excluded.length === 0,
+  };
+}
+
+export interface SearchFields {
+  title: string;
+  company?: string;
+  skills?: string[];
+  location?: string;
+  description?: string;
+}
+
+function hasAnyForm(text: string, forms: string[]): boolean {
+  return forms.some((f) => formRegex(f).test(text));
+}
+
+export function matchesSearch(parsed: ParsedSearch, fields: SearchFields): boolean {
+  if (parsed.empty) return true;
+  const corpus = [
+    fields.title,
+    fields.company ?? "",
+    (fields.skills ?? []).join(" "),
+    fields.location ?? "",
+    fields.description ?? "",
+  ]
+    .join(" \n ")
+    .toLowerCase();
+
+  for (const group of parsed.groups) {
+    if (!hasAnyForm(corpus, group)) return false;
+  }
+  for (const phrase of parsed.phrases) {
+    if (!formRegex(phrase).test(corpus)) return false;
+  }
+  for (const ex of parsed.excluded) {
+    if (formRegex(ex).test(corpus)) return false;
+  }
+  return true;
+}
+
+/** Higher is better. Title hits dominate, then skills, company, description. */
+export function searchRelevance(parsed: ParsedSearch, fields: SearchFields): number {
+  if (parsed.empty) return 0;
+  const title = fields.title.toLowerCase();
+  const company = (fields.company ?? "").toLowerCase();
+  const skills = (fields.skills ?? []).join(" ").toLowerCase();
+  const description = (fields.description ?? "").toLowerCase();
+
+  let score = 0;
+  for (const group of parsed.groups) {
+    if (hasAnyForm(title, group)) score += 10;
+    if (hasAnyForm(skills, group)) score += 4;
+    if (hasAnyForm(company, group)) score += 3;
+    if (hasAnyForm(description, group)) score += 1;
+  }
+  for (const phrase of parsed.phrases) {
+    if (formRegex(phrase).test(title)) score += 15;
+    else if (formRegex(phrase).test(description)) score += 3;
+  }
+  const joinedTerms = parsed.terms.filter((t) => !t.includes(" ")).join(" ");
+  if (joinedTerms && title.includes(joinedTerms)) score += 8;
+  return score;
+}
+
+export function jobSearchFields(job: {
+  title: string;
+  company: string;
+  skills?: string[];
+  locationRaw?: string;
+  descriptionSnippet?: string;
+  descriptionFull?: string;
+}): SearchFields {
+  return {
+    title: job.title,
+    company: job.company,
+    skills: job.skills,
+    location: job.locationRaw,
+    description: (job.descriptionFull || job.descriptionSnippet || "").slice(0, 6000),
+  };
+}
