@@ -190,6 +190,17 @@ export function matchesSearch(parsed: ParsedSearch, fields: SearchFields): boole
       parsed.phrases.filter((p) => formRegex(p).test(strong)).length;
     const needed = total <= 2 ? total : total - 1;
     if (strongHits < needed) return false;
+
+    // For multi-word searches also anchor on the headline (title/company): skill tags from
+    // different places can otherwise combine into a false match, e.g. the tags
+    // "Business-Finance-Specialist" + "Financial-Analyst" on a finance role for "business analyst".
+    if (total >= 2) {
+      const headline = `${fields.title} \n ${fields.company ?? ""}`.toLowerCase();
+      const anchored =
+        parsed.groups.some((g) => hasAnyForm(headline, g)) ||
+        parsed.phrases.some((p) => formRegex(p).test(headline));
+      if (!anchored) return false;
+    }
   }
 
   for (const ex of parsed.excluded) {

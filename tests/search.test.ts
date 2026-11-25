@@ -37,6 +37,17 @@ describe("search matcher", () => {
     expect(m("product manager", "Senior Product Manager")).toBe(true);
     expect(m("python backend fintech", "Backend Python Engineer", "we build fintech")).toBe(true);
   });
+  it("does not combine unrelated skill tags into a multi-word match", () => {
+    const fields = {
+      title: "Finance Specialist",
+      company: "Growe Talents",
+      skills: ["Business-Finance-Specialist", "Financial-Analyst"],
+    };
+    expect(matchesSearch(parseSearchQuery("business analyst"), fields)).toBe(false);
+    expect(
+      matchesSearch(parseSearchQuery("python"), { title: "Software Engineer", skills: ["Python"] })
+    ).toBe(true);
+  });
   it("short terms match whole words only", () => {
     expect(m("ai", "Send email to team")).toBe(false);
     expect(m("ai", "AI Trainer")).toBe(true);
