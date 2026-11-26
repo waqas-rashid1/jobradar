@@ -27,7 +27,7 @@ async function main() {
     .map((s) => s.trim())
     .filter(Boolean) as PlatformId[];
 
-  console.log(`[GlobalPulse Worker] Scraping ${platforms.length} Tier-2 boards for "${query}"...`);
+  console.log(`[JobsRadar Worker] Scraping ${platforms.length} Tier-2 boards for "${query}"...`);
   const res = await runPlaywrightForPlatforms(platforms, query, {
     headless: args.headed !== "true",
   });
@@ -42,7 +42,7 @@ async function main() {
 
   if (res.jobs.length > 0) {
     const endpoint = `${syncUrl.replace(/\/$/, "")}/api/ingest`;
-    console.log(`[GlobalPulse Worker] Syncing ${res.jobs.length} jobs -> ${endpoint}`);
+    console.log(`[JobsRadar Worker] Syncing ${res.jobs.length} jobs -> ${endpoint}`);
     const push = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -52,9 +52,9 @@ async function main() {
       body: JSON.stringify({ jobs: res.jobs }),
     });
     const text = await push.text();
-    console.log(`[GlobalPulse Worker] Ingest response (${push.status}): ${text}`);
+    console.log(`[JobsRadar Worker] Ingest response (${push.status}): ${text}`);
   } else {
-    console.log("[GlobalPulse Worker] No jobs extracted in this run.");
+    console.log("[JobsRadar Worker] No jobs extracted in this run.");
   }
 }
 

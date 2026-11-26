@@ -209,7 +209,7 @@ export function LeadsWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `globalpulse-annotation-leads-${Date.now()}.csv`;
+    a.download = `jobsradar-leads-${Date.now()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }

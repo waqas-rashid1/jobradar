@@ -169,7 +169,7 @@ async function isAshbyHostedBoardUp(slug: string): Promise<boolean> {
       method: "GET",
       redirect: "follow",
       signal: AbortSignal.timeout(5_000),
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; GlobalPulseScout/1.0)" },
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; JobsRadar/1.0)" },
     });
     up = res.status !== 404;
     res.body?.cancel().catch(() => {});

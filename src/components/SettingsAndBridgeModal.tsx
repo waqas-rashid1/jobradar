@@ -94,7 +94,7 @@ export function SettingsAndBridgeModal({
     selectedPreset?.requiresKey && !draftKey?.trim() && !envKey
       ? `${selectedPreset.label} needs an API key before it can be activated.`
       : draft.provider === "ollama" && isVercelEnv
-        ? "Ollama only works when you run GlobalPulse on your own computer."
+        ? "Ollama only works when you run JobsRadar on your own computer."
         : null;
 
   return (
@@ -308,7 +308,7 @@ export function SettingsAndBridgeModal({
                     className="inline-flex cursor-grab items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 font-semibold text-slate-950 shadow"
                     onClick={(e) => e.preventDefault()}
                   >
-                    ⚡ GlobalPulse Clip (Drag to Bookmarks)
+                    ⚡ JobsRadar Clip (Drag to Bookmarks)
                   </a>
                   <span className="text-[11px] text-slate-400">
                     Sends to: <code>{originUrl || "…"}</code> (allow pop-ups on the job site)

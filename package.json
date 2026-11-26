@@ -1,7 +1,7 @@
 {
   "name": "globalpulse-scout",
   "version": "1.0.0",
-  "description": "Real-time multifunctional job & B2B annotation lead intelligence scraper",
+  "description": "JobsRadar: real-time job radar and B2B annotation lead finder",
   "private": true,
   "engines": {
     "node": "22.x"

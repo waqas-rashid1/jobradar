@@ -299,7 +299,7 @@ export async function getServerDb(): Promise<DbDriver> {
       return cachedDriver;
     }
   } catch (err) {
-    console.warn("[GlobalPulse DB] Falling back to ephemeral memory store:", err);
+    console.warn("[JobsRadar DB] Falling back to ephemeral memory store:", err);
   }
 
   cachedDriver = getMemoryDriver();

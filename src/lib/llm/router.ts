@@ -84,7 +84,7 @@ async function callGroq(apiKey: string, model: string, prompt: string): Promise<
         {
           role: "system",
           content:
-            "You are GlobalPulse Scout's precision hiring and B2B annotation intelligence assistant. Be concise, accurate, and never fabricate emails or facts.",
+            "You are JobsRadar's precision hiring and B2B annotation intelligence assistant. Be concise, accurate, and never fabricate emails or facts.",
         },
         { role: "user", content: prompt },
       ],
@@ -105,7 +105,7 @@ async function callOpenRouter(apiKey: string, model: string, prompt: string): Pr
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
       "HTTP-Referer": "https://globalpulse-scout.vercel.app",
-      "X-Title": "GlobalPulse Scout",
+      "X-Title": "JobsRadar",
     },
     body: JSON.stringify({
       model,

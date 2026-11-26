@@ -8,7 +8,6 @@ import {
   Cpu,
   Download,
   ExternalLink,
-  Globe,
   LayoutGrid,
   Link2,
   List,
@@ -47,6 +46,7 @@ import {
   saveLLMConfig,
 } from "@/lib/storage/browser-db";
 import { mergeLeads } from "@/lib/leads/merge";
+import { JobsRadarMark } from "@/components/JobsRadarMark";
 import { FilterSidebar } from "@/components/FilterSidebar";
 import { JobInspectorDrawer } from "@/components/JobInspectorDrawer";
 import { LeadsWorkspace } from "@/components/LeadsWorkspace";
@@ -505,14 +505,10 @@ export function GlobalPulseApp() {
       <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#070a11]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-400 text-slate-950 shadow-lg shadow-cyan-500/20">
-              <Globe className="h-5 w-5" />
-            </div>
+            <JobsRadarMark className="h-9 w-9 shrink-0 shadow-lg shadow-cyan-500/20" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white">
-                  GlobalPulse Scout
-                </h1>
+                <h1 className="text-base font-bold tracking-tight text-white">JobsRadar</h1>
                 <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                   100% Free • {isVercelEnv ? "Vercel Cloud" : "Localhost"} ({storageKind})
                 </span>
@@ -736,7 +732,7 @@ export function GlobalPulseApp() {
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        `globalpulse-jobs-${Date.now()}.csv`,
+                        `jobsradar-${Date.now()}.csv`,
                         jobsToCsv(filteredJobs, ","),
                         "text/csv;charset=utf-8;"
                       )
@@ -749,7 +745,7 @@ export function GlobalPulseApp() {
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        `globalpulse-jobs-${Date.now()}.tsv`,
+                        `jobsradar-${Date.now()}.tsv`,
                         jobsToCsv(filteredJobs, "\t"),
                         "text/tab-separated-values;charset=utf-8;"
                       )
@@ -762,7 +758,7 @@ export function GlobalPulseApp() {
                     type="button"
                     onClick={() =>
                       downloadTextFile(
-                        `globalpulse-jobs-${Date.now()}.json`,
+                        `jobsradar-${Date.now()}.json`,
                         JSON.stringify(filteredJobs, null, 2),
                         "application/json"
                       )

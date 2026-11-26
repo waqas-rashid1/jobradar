@@ -62,9 +62,9 @@ export function buildBrowserBookmarklet(appOrigin: string): string {
       });
     });
   }
-  if(jobs.length===0){alert('GlobalPulse: no job cards detected on this page.');return;}
-  var w=window.open(APP+'/?clip=1','globalpulse_clip');
-  if(!w){alert('GlobalPulse: allow pop-ups for this site so the jobs can be handed to the app.');return;}
+  if(jobs.length===0){alert('JobsRadar: no job cards detected on this page.');return;}
+  var w=window.open(APP+'/?clip=1','jobsradar_clip');
+  if(!w){alert('JobsRadar: allow pop-ups for this site so the jobs can be handed to the app.');return;}
   var payload={type:'${CLIP_MESSAGE}',originHost:location.hostname,items:jobs.slice(0,200)};
   var sent=false;
   function onMsg(e){
@@ -75,7 +75,7 @@ export function buildBrowserBookmarklet(appOrigin: string): string {
   window.addEventListener('message',onMsg);
   setTimeout(function(){
     window.removeEventListener('message',onMsg);
-    if(!sent)alert('GlobalPulse: the app tab did not respond. Make sure '+APP+' loads, then click the bookmarklet again.');
+    if(!sent)alert('JobsRadar: the app tab did not respond. Make sure '+APP+' loads, then click the bookmarklet again.');
   },30000);
 })();
   `
