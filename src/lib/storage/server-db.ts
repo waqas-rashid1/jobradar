@@ -28,6 +28,15 @@ export function preserveLeadUserFields(incoming: AnnotationLead, existing?: Anno
   return { ...incoming, ...keep, firstSeenAt: existing.firstSeenAt || incoming.firstSeenAt };
 }
 
+/** Rows per round trip; keeps each request small while avoiding one network call per row. */
+const BATCH = 100;
+
+/** Jobs older than this are dropped when a server instance starts, keeping free-tier databases small. */
+const JOB_RETENTION_DAYS = 45;
+function retentionCutoffIso(): string {
+  return new Date(Date.now() - JOB_RETENTION_DAYS * 86_400_000).toISOString();
+}
+
 const memJobs = new Map<string, JobListing>();
 const memLeads = new Map<string, AnnotationLead>();
 
@@ -57,12 +66,16 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
     );
   `);
 
+  await client.execute({
+    sql: `DELETE FROM jobs WHERE COALESCE(published_at, first_seen_at) < ?`,
+    args: [retentionCutoffIso()],
+  });
+
   return {
     kind,
     async upsertJobs(jobs) {
-      for (const job of jobs) {
-        await client.execute({
-          sql: `INSERT INTO jobs (id, dedup_key, published_at, first_seen_at, payload)
+      const stmts = jobs.map((job) => ({
+        sql: `INSERT INTO jobs (id, dedup_key, published_at, first_seen_at, payload)
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                   published_at = COALESCE(excluded.published_at, jobs.published_at),
@@ -71,15 +84,9 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
                     '$.firstSeenAt',
                     COALESCE(json_extract(jobs.payload, '$.firstSeenAt'), json_extract(excluded.payload, '$.firstSeenAt'))
                   )`,
-          args: [
-            job.id,
-            job.dedupKey,
-            job.publishedAt ?? null,
-            job.firstSeenAt,
-            JSON.stringify(job),
-          ],
-        });
-      }
+        args: [job.id, job.dedupKey, job.publishedAt ?? null, job.firstSeenAt, JSON.stringify(job)],
+      }));
+      for (let i = 0; i < stmts.length; i += BATCH) await client.batch(stmts.slice(i, i + BATCH), "write");
       return jobs.length;
     },
     async listJobs(limit = 500) {
@@ -90,20 +97,32 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
       return res.rows.map((r) => JSON.parse(String(r.payload)) as JobListing);
     },
     async upsertLeads(incoming) {
-      for (const raw of incoming) {
-        const prev = await client.execute({ sql: `SELECT payload FROM leads WHERE id = ?`, args: [raw.id] });
-        const lead = preserveLeadUserFields(
-          raw,
-          prev.rows.length ? (JSON.parse(String(prev.rows[0].payload)) as AnnotationLead) : null
+      for (let i = 0; i < incoming.length; i += BATCH) {
+        const chunk = incoming.slice(i, i + BATCH);
+        const prev = await client.execute({
+          sql: `SELECT payload FROM leads WHERE id IN (${chunk.map(() => "?").join(",")})`,
+          args: chunk.map((l) => l.id),
+        });
+        const existing = new Map(
+          prev.rows.map((r) => {
+            const l = JSON.parse(String(r.payload)) as AnnotationLead;
+            return [l.id, l] as const;
+          })
         );
-        await client.execute({
-          sql: `INSERT INTO leads (id, urgency_score, first_seen_at, payload)
+        await client.batch(
+          chunk.map((raw) => {
+            const lead = preserveLeadUserFields(raw, existing.get(raw.id));
+            return {
+              sql: `INSERT INTO leads (id, urgency_score, first_seen_at, payload)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                   urgency_score = MAX(leads.urgency_score, excluded.urgency_score),
                   payload = excluded.payload`,
-          args: [lead.id, lead.urgencyScore, lead.firstSeenAt, JSON.stringify(lead)],
-        });
+              args: [lead.id, lead.urgencyScore, lead.firstSeenAt, JSON.stringify(lead)],
+            };
+          }),
+          "write"
+        );
       }
       return incoming.length;
     },
@@ -152,13 +171,23 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
     )
   `;
 
+  await sql`DELETE FROM jobs WHERE COALESCE(published_at, first_seen_at) < ${retentionCutoffIso()}`;
+
   return {
     kind: "neon",
     async upsertJobs(jobs) {
-      for (const job of jobs) {
+      for (let i = 0; i < jobs.length; i += BATCH) {
+        const c = jobs.slice(i, i + BATCH);
         await sql`
           INSERT INTO jobs (id, dedup_key, published_at, first_seen_at, payload)
-          VALUES (${job.id}, ${job.dedupKey}, ${job.publishedAt}, ${job.firstSeenAt}, ${JSON.stringify(job)}::jsonb)
+          SELECT t.id, t.dedup_key, t.published_at, t.first_seen_at, t.payload::jsonb
+          FROM unnest(
+            ${c.map((j) => j.id)}::text[],
+            ${c.map((j) => j.dedupKey)}::text[],
+            ${c.map((j) => j.publishedAt ?? null)}::text[],
+            ${c.map((j) => j.firstSeenAt)}::text[],
+            ${c.map((j) => JSON.stringify(j))}::text[]
+          ) AS t(id, dedup_key, published_at, first_seen_at, payload)
           ON CONFLICT (id) DO UPDATE SET
             published_at = COALESCE(EXCLUDED.published_at, jobs.published_at),
             payload = jsonb_set(
@@ -177,12 +206,25 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
       return rows.map((r) => r.payload as JobListing);
     },
     async upsertLeads(incoming) {
-      for (const raw of incoming) {
-        const prev = await sql`SELECT payload FROM leads WHERE id = ${raw.id}`;
-        const lead = preserveLeadUserFields(raw, prev.length ? (prev[0].payload as AnnotationLead) : null);
+      for (let i = 0; i < incoming.length; i += BATCH) {
+        const chunk = incoming.slice(i, i + BATCH);
+        const prev = await sql`SELECT payload FROM leads WHERE id = ANY(${chunk.map((l) => l.id)}::text[])`;
+        const existing = new Map(
+          prev.map((r) => {
+            const l = r.payload as AnnotationLead;
+            return [l.id, l] as const;
+          })
+        );
+        const c = chunk.map((raw) => preserveLeadUserFields(raw, existing.get(raw.id)));
         await sql`
           INSERT INTO leads (id, urgency_score, first_seen_at, payload)
-          VALUES (${lead.id}, ${lead.urgencyScore}, ${lead.firstSeenAt}, ${JSON.stringify(lead)}::jsonb)
+          SELECT t.id, t.urgency_score, t.first_seen_at, t.payload::jsonb
+          FROM unnest(
+            ${c.map((l) => l.id)}::text[],
+            ${c.map((l) => l.urgencyScore)}::int[],
+            ${c.map((l) => l.firstSeenAt)}::text[],
+            ${c.map((l) => JSON.stringify(l))}::text[]
+          ) AS t(id, urgency_score, first_seen_at, payload)
           ON CONFLICT (id) DO UPDATE SET
             urgency_score = GREATEST(leads.urgency_score, EXCLUDED.urgency_score),
             payload = EXCLUDED.payload
