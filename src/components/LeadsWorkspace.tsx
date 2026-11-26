@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
   Copy,
@@ -22,6 +22,10 @@ import type {
 } from "@/types";
 import { DEFAULT_LEAD_FILTERS, filterAndSortLeads, leadsToCsv } from "@/lib/filters";
 import { formatLiveAge } from "@/lib/freshness";
+import { postLlm } from "@/lib/llm/client";
+import { safeHref } from "@/lib/net/safe-url";
+
+const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 interface LeadsWorkspaceProps {
   leads: AnnotationLead[];
@@ -49,6 +53,15 @@ const SIGNAL_LABELS: Record<LeadSignalType, string> = {
   github_ai_vision_repo: "GitHub Vision/AI Org",
   yc_ai_startup: "YC AI Startup",
   direct_domain_crawl: "Direct Domain Crawl",
+};
+
+const STATUS_LABEL: Record<PipelineStatus, string> = {
+  new: "To review",
+  qualified: "Qualified",
+  pitched: "Pitched",
+  replied: "Replied",
+  partnered: "Partnered",
+  archived: "Archived",
 };
 
 const STATUS_BADGE: Record<PipelineStatus, string> = {
@@ -83,6 +96,14 @@ export function LeadsWorkspace({
     "an agile, QA-verified data annotation, RLHF, and multimodal labeling team"
   );
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const [discoverNote, setDiscoverNote] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
+  const patchTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const timers = patchTimers.current;
+    return () => timers.forEach((t) => clearTimeout(t));
+  }, []);
 
   const filtered = useMemo(
     () => filterAndSortLeads(leads, filters, nowMs),
@@ -98,7 +119,9 @@ export function LeadsWorkspace({
       const domains = customDomainInput
         .split(/[,\s]+/)
         .map((s) => s.trim())
-        .filter(Boolean);
+        .filter((s) => s.length >= 3)
+        .slice(0, 6);
+      setDiscoverNote(null);
       const res = await fetch("/api/leads/discover", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -109,50 +132,72 @@ export function LeadsWorkspace({
         }),
       });
       const data = await res.json();
-      if (Array.isArray(data.leads)) {
+      if (!res.ok) {
+        setDiscoverNote(`Discovery failed: ${data.error || `HTTP ${res.status}`}`);
+      } else if (Array.isArray(data.leads)) {
         onAddLeads(data.leads);
+        setDiscoverNote(`${data.leads.length} companies found in this scan`);
       }
+    } catch (err) {
+      setDiscoverNote(`Discovery failed: ${err instanceof Error ? err.message : "network error"}`);
     } finally {
       setDiscovering(false);
     }
   }
 
-  async function persistLeadPatch(lead: AnnotationLead, patch: Partial<AnnotationLead>) {
+  // The browser copy is the source of truth; the server copy is a debounced best-effort mirror.
+  function persistLeadPatch(lead: AnnotationLead, patch: Partial<AnnotationLead>) {
     const next = { ...lead, ...patch };
     onUpdateLead(next);
-    await fetch("/api/leads", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: lead.id,
-        pipelineStatus: next.pipelineStatus,
-        notes: next.notes,
-        draftedEmail: next.draftedEmail,
-        draftedLinkedinDm: next.draftedLinkedinDm,
-      }),
-    }).catch(() => {});
+    const timers = patchTimers.current;
+    clearTimeout(timers.get(lead.id));
+    timers.set(
+      lead.id,
+      setTimeout(() => {
+        timers.delete(lead.id);
+        fetch("/api/leads", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: lead.id,
+            pipelineStatus: next.pipelineStatus,
+            notes: next.notes,
+            draftedEmail: next.draftedEmail,
+            draftedLinkedinDm: next.draftedLinkedinDm,
+          }),
+        }).catch(() => {});
+      }, 700)
+    );
   }
 
   async function generateOutreach(lead: AnnotationLead) {
     setDrafting(true);
     try {
-      const res = await fetch("/api/llm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "draft_outreach",
-          config: llmConfig,
-          lead,
-          senderPitch,
-        }),
+      setDraftNote(null);
+      const res = await postLlm("draft_outreach", llmConfig, {
+        lead: {
+          companyName: lead.companyName,
+          websiteUrl: lead.websiteUrl,
+          companyDomain: lead.companyDomain,
+          modalities: lead.modalities,
+          signalEvidence: lead.signalEvidence.slice(0, 5),
+        },
+        senderPitch: senderPitch.slice(0, 300),
       });
       const data = await res.json();
-      if (res.ok && data.email) {
-        await persistLeadPatch(lead, {
+      if (!res.ok) {
+        setDraftNote(`Drafting failed: ${data.error || `HTTP ${res.status}`}`);
+      } else if (data.email) {
+        persistLeadPatch(lead, {
           draftedEmail: data.email,
           draftedLinkedinDm: data.linkedinDm,
         });
+        if (data.providerUsed === "deterministic" && llmConfig.provider !== "deterministic") {
+          setDraftNote("No LLM answered (missing key, quota or error); used the built-in template.");
+        }
       }
+    } catch (err) {
+      setDraftNote(`Drafting failed: ${err instanceof Error ? err.message : "network error"}`);
     } finally {
       setDrafting(false);
     }
@@ -202,6 +247,7 @@ export function LeadsWorkspace({
             </button>
           </div>
         </div>
+        {discoverNote && <p className="mt-2 text-[11px] text-cyan-300">{discoverNote}</p>}
 
         <div className="mt-3 flex flex-col gap-2 border-t border-slate-800/80 pt-3 lg:flex-row lg:items-center">
           <div className="flex flex-wrap gap-1.5">
@@ -360,21 +406,30 @@ export function LeadsWorkspace({
                             STATUS_BADGE[lead.pipelineStatus]
                           }`}
                         >
-                          {lead.pipelineStatus}
+                          {STATUS_LABEL[lead.pipelineStatus]}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400">{lead.companyDomain}</div>
+                      <div className="text-[11px] text-slate-400">
+                        {lead.companyDomain || "No company website found"}
+                      </div>
                     </div>
                     <div className="text-right">
                       <div className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-xs font-bold tabular-nums text-emerald-300">
                         {lead.urgencyScore}/100
                       </div>
                       <div className="mt-0.5 text-[10px] tabular-nums text-slate-500">
-                        {formatLiveAge(lead.publishedAt || lead.firstSeenAt, nowMs)}
+                        {lead.publishedAt
+                          ? `signal ${formatLiveAge(lead.publishedAt, nowMs)}`
+                          : `found ${formatLiveAge(lead.firstSeenAt, nowMs)}`}
                       </div>
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
+                    {lead.modalities.length === 0 && (
+                      <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-500">
+                        Modality unclear
+                      </span>
+                    )}
                     {lead.modalities.map((m) => (
                       <span
                         key={m}
@@ -410,7 +465,7 @@ export function LeadsWorkspace({
                     </h3>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                    <span>{selectedLead.companyDomain}</span>
+                    <span>{selectedLead.companyDomain || "No company website found"}</span>
                     {selectedLead.industry && <span>• {selectedLead.industry}</span>}
                     {selectedLead.companyStage && <span>• {selectedLead.companyStage}</span>}
                     {selectedLead.companySize && <span>• {selectedLead.companySize}</span>}
@@ -428,7 +483,7 @@ export function LeadsWorkspace({
                   {(["new", "qualified", "pitched", "replied", "partnered", "archived"] as const).map(
                     (st) => (
                       <option key={st} value={st}>
-                        Status: {st}
+                        Status: {STATUS_LABEL[st]}
                       </option>
                     )
                   )}
@@ -437,17 +492,22 @@ export function LeadsWorkspace({
 
               {/* Verified Contact Surfaces */}
               <div className="flex flex-wrap gap-2 text-xs">
-                <a
-                  href={selectedLead.websiteUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-cyan-300 hover:bg-slate-800"
-                >
-                  Website <ExternalLink className="h-3 w-3" />
-                </a>
+                {safeHref(selectedLead.websiteUrl) !== "#" && (
+                  <a
+                    href={safeHref(selectedLead.websiteUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-cyan-300 hover:bg-slate-800"
+                  >
+                    {/huggingface\.co|github\.com|ycombinator\.com/.test(selectedLead.websiteUrl)
+                      ? "Profile"
+                      : "Website"}{" "}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
                 {selectedLead.careersUrl && (
                   <a
-                    href={selectedLead.careersUrl}
+                    href={safeHref(selectedLead.careersUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-emerald-300 hover:bg-slate-800"
@@ -457,7 +517,7 @@ export function LeadsWorkspace({
                 )}
                 {selectedLead.contactUrl && (
                   <a
-                    href={selectedLead.contactUrl}
+                    href={safeHref(selectedLead.contactUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
@@ -467,7 +527,7 @@ export function LeadsWorkspace({
                 )}
                 {selectedLead.linkedinUrl && (
                   <a
-                    href={selectedLead.linkedinUrl}
+                    href={safeHref(selectedLead.linkedinUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-sky-300 hover:bg-slate-800"
@@ -477,7 +537,7 @@ export function LeadsWorkspace({
                 )}
                 {selectedLead.huggingfaceUrl && (
                   <a
-                    href={selectedLead.huggingfaceUrl}
+                    href={safeHref(selectedLead.huggingfaceUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-amber-300 hover:bg-slate-800"
@@ -487,7 +547,7 @@ export function LeadsWorkspace({
                 )}
                 {selectedLead.githubUrl && (
                   <a
-                    href={selectedLead.githubUrl}
+                    href={safeHref(selectedLead.githubUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
@@ -495,7 +555,7 @@ export function LeadsWorkspace({
                     GitHub <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
-                {selectedLead.publicEmails.map((em) => (
+                {selectedLead.publicEmails.filter((em) => EMAIL_RE.test(em)).map((em) => (
                   <a
                     key={em}
                     href={`mailto:${em}`}
@@ -522,7 +582,7 @@ export function LeadsWorkspace({
                     {selectedLead.activeRoles.map((r, i) => (
                       <a
                         key={i}
-                        href={r.url}
+                        href={safeHref(r.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="mr-2 text-cyan-300 underline"
@@ -553,6 +613,7 @@ export function LeadsWorkspace({
                 <input
                   type="text"
                   value={senderPitch}
+                  maxLength={300}
                   onChange={(e) => setSenderPitch(e.target.value)}
                   placeholder="Your service pitch positioning..."
                   className="w-full rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-200"
@@ -612,6 +673,7 @@ export function LeadsWorkspace({
                   </div>
                 )}
 
+                {draftNote && <p className="text-[11px] text-amber-300">{draftNote}</p>}
                 {copiedMsg && <p className="text-[11px] text-emerald-300">{copiedMsg}</p>}
               </div>
             </div>

@@ -6,18 +6,19 @@ import {
   LLM_PROVIDER_CATALOG,
   translateNaturalQueryToFilters,
 } from "@/lib/llm/router";
+import { errorResponse } from "@/lib/net/request-guard";
 import type { AnnotationLead, JobListing, LLMRuntimeConfig } from "@/types";
 
 const ConfigSchema = z.object({
   provider: z.enum(["deterministic", "groq", "gemini", "openrouter", "ollama"]).default("deterministic"),
-  model: z.string().default("rule-nlp-v1"),
+  model: z.string().max(120).default("rule-nlp-v1"),
   autoFallback: z.boolean().default(true),
   keys: z
     .object({
-      groq: z.string().optional(),
-      gemini: z.string().optional(),
-      openrouter: z.string().optional(),
-      ollamaBaseUrl: z.string().optional(),
+      groq: z.string().max(300).optional(),
+      gemini: z.string().max(300).optional(),
+      openrouter: z.string().max(300).optional(),
+      ollamaBaseUrl: z.string().max(300).optional(),
     })
     .default({}),
 });
@@ -46,34 +47,68 @@ export async function GET() {
   });
 }
 
+const JobForAuditSchema = z.object({
+  title: z.string().max(300),
+  locationRaw: z.string().max(300).default(""),
+  descriptionFull: z.string().max(20_000).default(""),
+  descriptionSnippet: z.string().max(5_000).default(""),
+  workplaceType: z.enum(["remote", "hybrid", "onsite", "unknown"]).default("unknown"),
+});
+
+const LeadForOutreachSchema = z.object({
+  companyName: z.string().min(1).max(200),
+  websiteUrl: z.string().max(2048).default(""),
+  companyDomain: z.string().max(253).default(""),
+  modalities: z.array(z.string().max(40)).max(10).default([]),
+  signalEvidence: z.array(z.string().max(500)).max(10).default([]),
+});
+
+const KeysSchema = ConfigSchema.shape.keys;
+
+/** Keys travel in a header so they are not stored in request-body logs or caches. */
+function keysFromHeader(req: Request): LLMRuntimeConfig["keys"] {
+  const raw = req.headers.get("x-llm-keys");
+  if (!raw || raw.length > 4_000) return {};
+  try {
+    const parsed = KeysSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const config: LLMRuntimeConfig = ConfigSchema.parse(body.config ?? {});
+    const parsedConfig = ConfigSchema.parse(body.config ?? {});
+    const config: LLMRuntimeConfig = {
+      ...parsedConfig,
+      keys: { ...parsedConfig.keys, ...keysFromHeader(req) },
+    };
     const action = String(body.action || "");
 
     if (action === "translate_query") {
-      const res = await translateNaturalQueryToFilters(String(body.query || ""), config);
+      const query = z.string().max(500).parse(String(body.query || ""));
+      const res = await translateNaturalQueryToFilters(query, config);
       return NextResponse.json(res);
     }
     if (action === "audit_geo" && body.job) {
-      const res = await auditJobGeoWithLLM(body.job as JobListing, config);
+      const job = JobForAuditSchema.parse(body.job);
+      const res = await auditJobGeoWithLLM(job as unknown as JobListing, config);
       return NextResponse.json(res);
     }
     if (action === "draft_outreach" && body.lead) {
+      const lead = LeadForOutreachSchema.parse(body.lead);
       const res = await draftOutreachForLead(
-        body.lead as AnnotationLead,
+        lead as unknown as AnnotationLead,
         config,
-        body.senderPitch ? String(body.senderPitch) : undefined
+        body.senderPitch ? String(body.senderPitch).slice(0, 300) : undefined
       );
       return NextResponse.json(res);
     }
 
     return NextResponse.json({ error: "Unsupported LLM action" }, { status: 400 });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "LLM request failed" },
-      { status: 500 }
-    );
+    return errorResponse(err, "LLM request failed");
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   CheckCircle2,
@@ -41,11 +41,12 @@ export function SettingsAndBridgeModal({
     openrouter?: boolean;
     ollamaOnline?: boolean;
   }>({});
-  const [originUrl, setOriginUrl] = useState("http://localhost:3000");
+  const [originUrl, setOriginUrl] = useState("");
+  const bookmarkletRef = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
 
   useEffect(() => {
     setDraft(llmConfig);
@@ -62,10 +63,39 @@ export function SettingsAndBridgeModal({
     }
   }, [open, llmConfig]);
 
+  // React 19 refuses to render javascript: URLs, so the bookmarklet href is set on the DOM node.
+  useEffect(() => {
+    if (open && tab === "bridge" && originUrl && bookmarkletRef.current) {
+      bookmarkletRef.current.setAttribute("href", buildBrowserBookmarklet(originUrl));
+    }
+  }, [open, tab, originUrl]);
+
   if (!open) return null;
 
-  const bookmarkletHref = buildBrowserBookmarklet(originUrl);
   const diagMap = new Map(diagnostics.map((d) => [d.source, d]));
+  const selectedPreset = LLM_PROVIDER_CATALOG.find((x) => x.id === draft.provider);
+  const draftKey =
+    draft.provider === "groq"
+      ? draft.keys.groq
+      : draft.provider === "gemini"
+        ? draft.keys.gemini
+        : draft.provider === "openrouter"
+          ? draft.keys.openrouter
+          : undefined;
+  const envKey =
+    draft.provider === "groq"
+      ? serverEnvStatus.groq
+      : draft.provider === "gemini"
+        ? serverEnvStatus.gemini
+        : draft.provider === "openrouter"
+          ? serverEnvStatus.openrouter
+          : false;
+  const saveBlockedReason =
+    selectedPreset?.requiresKey && !draftKey?.trim() && !envKey
+      ? `${selectedPreset.label} needs an API key before it can be activated.`
+      : draft.provider === "ollama" && isVercelEnv
+        ? "Ollama only works when you run GlobalPulse on your own computer."
+        : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
@@ -222,7 +252,8 @@ export function SettingsAndBridgeModal({
                   <input
                     type="text"
                     placeholder="http://127.0.0.1:11434"
-                    value={draft.keys.ollamaBaseUrl || "http://127.0.0.1:11434"}
+                    value={draft.keys.ollamaBaseUrl || ""}
+                    disabled={isVercelEnv}
                     onChange={(e) =>
                       setDraft({
                         ...draft,
@@ -234,14 +265,25 @@ export function SettingsAndBridgeModal({
                 </label>
               </div>
 
-              <div className="flex justify-end">
+              <p className="text-[11px] text-slate-500">
+                Keys are stored only in this browser and sent to this app&apos;s server per request (in a
+                header) to call the provider. Nothing is saved server-side.
+              </p>
+              <div className="flex items-center justify-end gap-3">
+                {saveBlockedReason && (
+                  <span className="text-[11px] text-amber-300">{saveBlockedReason}</span>
+                )}
                 <button
                   type="button"
+                  disabled={Boolean(saveBlockedReason)}
                   onClick={() => {
-                    onSaveLlmConfig(draft);
+                    const trimmedKeys = Object.fromEntries(
+                      Object.entries(draft.keys).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])
+                    );
+                    onSaveLlmConfig({ ...draft, keys: trimmedKeys });
                     onClose();
                   }}
-                  className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                  className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-4 w-4" /> Save & Activate LLM
                 </button>
@@ -256,20 +298,20 @@ export function SettingsAndBridgeModal({
                   <Bookmark className="h-4 w-4" /> 1-Click Browser Bookmarklet (Works on Vercel & Localhost!)
                 </h3>
                 <p className="mt-1 text-slate-300">
-                  Drag this button to your Chrome/Edge Bookmarks Bar. Whenever you open{" "}
-                  <strong>LinkedIn, Indeed, Glassdoor, ZipRecruiter, Jobright.ai, Monster, or CareerBuilder</strong>{" "}
-                  in your real browser, click it once to extract all jobs and push them live into this dashboard!
+                  Drag this button to your bookmarks bar. On a job search page (LinkedIn, Indeed, Glassdoor,
+                  ZipRecruiter, Jobright.ai, Hiring Cafe, SimplyHired…) click it: it reads the job cards, opens
+                  this app in a tab and hands them over. Captured jobs are saved in this browser.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <a
-                    href={bookmarkletHref}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 font-semibold text-slate-950 shadow"
+                    ref={bookmarkletRef}
+                    className="inline-flex cursor-grab items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 font-semibold text-slate-950 shadow"
                     onClick={(e) => e.preventDefault()}
                   >
                     ⚡ GlobalPulse Clip (Drag to Bookmarks)
                   </a>
                   <span className="text-[11px] text-slate-400">
-                    Endpoint: <code>{originUrl}/api/ingest</code>
+                    Sends to: <code>{originUrl || "…"}</code> (allow pop-ups on the job site)
                   </span>
                 </div>
               </div>
@@ -280,11 +322,11 @@ export function SettingsAndBridgeModal({
                 </h3>
                 <p className="mt-1 text-slate-400">
                   {isVercelEnv
-                    ? "Running on Vercel Serverless: run this command from your computer to scrape bot-protected sites with Chromium and push directly to your hosted Vercel DB (Neon/Turso):"
+                    ? "On the hosted app, worker sync needs INGEST_SECRET set in the Vercel project (and a DATABASE_URL so jobs persist). Run from your computer:"
                     : "Running on Localhost: toggle 'Local Playwright' directly on the search bar OR run the standalone CLI worker to push jobs:"}
                 </p>
                 <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-[#070a11] p-3 text-[11px] text-emerald-300">
-                  {`npx playwright install chromium\nnpm run worker -- --query "business analyst remote" --sync ${originUrl}`}
+                  {`npx playwright install chromium\n${isVercelEnv ? "INGEST_SECRET=<your secret> " : ""}npm run worker -- --query "business analyst remote" --sync ${originUrl || "<app url>"}`}
                 </pre>
               </div>
             </div>
@@ -314,17 +356,37 @@ export function SettingsAndBridgeModal({
                           {c.cloudMode === "live_cloud"
                             ? "Live Cloud"
                             : c.cloudMode === "best_effort_cloud"
-                            ? "Hybrid Cloud"
+                            ? "Best-effort Cloud"
                             : "Local Playwright / Clip"}
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-400">{c.notes}</p>
-                      {diag && (
-                        <div className="mt-1.5 flex items-center justify-between border-t border-slate-800/80 pt-1 text-[10px]">
-                          <span className={diag.ok ? "text-emerald-300" : "text-amber-300"}>
-                            Last run: {diag.count} jobs ({diag.modeUsed})
-                          </span>
-                          <span className="tabular-nums text-slate-500">{diag.durationMs}ms</span>
+                      {diag ? (
+                        <div className="mt-1.5 border-t border-slate-800/80 pt-1 text-[10px]">
+                          <div className="flex items-center justify-between">
+                            <span
+                              className={
+                                diag.ok
+                                  ? "text-emerald-300"
+                                  : diag.modeUsed === "skipped"
+                                    ? "text-slate-400"
+                                    : "text-amber-300"
+                              }
+                            >
+                              Last run:{" "}
+                              {diag.ok
+                                ? `OK, ${diag.count} matching jobs`
+                                : diag.modeUsed === "skipped"
+                                  ? "skipped"
+                                  : "no matching jobs (blocked, rate-limited or none for this query)"}
+                            </span>
+                            <span className="tabular-nums text-slate-500">{diag.durationMs}ms</span>
+                          </div>
+                          {diag.message && <p className="mt-0.5 text-slate-500">{diag.message}</p>}
+                        </div>
+                      ) : (
+                        <div className="mt-1.5 border-t border-slate-800/80 pt-1 text-[10px] text-slate-500">
+                          Not run in this session yet
                         </div>
                       )}
                     </div>

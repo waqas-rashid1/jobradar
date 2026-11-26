@@ -36,12 +36,21 @@ export const DEFAULT_LEAD_FILTERS: LeadFilterState = {
   sortBy: "urgency_desc",
 };
 
+/** Yearly equivalent, or null when the period is unknown and the amount is too small to guess. */
+export function annualizeAmount(value: number | undefined, period: JobListing["salaryPeriod"]): number | null {
+  if (!value) return null;
+  if (period === "hour") return value * 2080;
+  if (period === "month") return value * 12;
+  if (period === "year") return value;
+  return value >= 10_000 ? value : null;
+}
+
 function annualizedSalary(job: JobListing): number {
-  const val = job.salaryMax ?? job.salaryMin;
-  if (!val) return 0;
-  if (job.salaryPeriod === "hour") return val * 2080;
-  if (job.salaryPeriod === "month") return val * 12;
-  return val;
+  return annualizeAmount(job.salaryMax ?? job.salaryMin, job.salaryPeriod) ?? 0;
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function filterAndSortJobs(
@@ -53,7 +62,12 @@ export function filterAndSortJobs(
   const excludes = f.excludeKeywords
     .split(",")
     .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((ex) => new RegExp(`(^|[^a-z0-9])${escapeRegex(ex)}($|[^a-z0-9])`, "i"));
+  const locationNeedle = (f.locationQuery || "").trim().toLowerCase();
+  const hasSalaryBound = f.salaryMin !== undefined || f.salaryMax !== undefined;
+  // Amounts in different currencies are not comparable, so a bound applies to one currency only.
+  const boundCurrency = (f.salaryCurrency || "USD").toUpperCase();
 
   const filtered = jobs.filter((job) => {
     if (
@@ -86,11 +100,17 @@ export function filterAndSortJobs(
     if (f.salaryCurrency && job.salaryCurrency && job.salaryCurrency !== f.salaryCurrency) {
       return false;
     }
-    if (f.salaryMin !== undefined && (job.salaryMax ?? job.salaryMin ?? 0) < f.salaryMin) {
-      return false;
+    if (hasSalaryBound) {
+      if ((job.salaryCurrency || "").toUpperCase() !== boundCurrency) return false;
+      const top = annualizeAmount(job.salaryMax ?? job.salaryMin, job.salaryPeriod);
+      const bottom = annualizeAmount(job.salaryMin ?? job.salaryMax, job.salaryPeriod);
+      if (top === null || bottom === null) return false;
+      if (f.salaryMin !== undefined && top < f.salaryMin) return false;
+      if (f.salaryMax !== undefined && bottom > f.salaryMax) return false;
     }
-    if (f.salaryMax !== undefined && (job.salaryMin ?? job.salaryMax ?? Infinity) > f.salaryMax) {
-      return false;
+    if (locationNeedle) {
+      const where = `${job.locationRaw} ${job.country || ""}`.toLowerCase();
+      if (!where.includes(locationNeedle)) return false;
     }
 
     if (f.requiredSkills.length > 0) {
@@ -105,8 +125,8 @@ export function filterAndSortJobs(
 
     if (!parsedSearch.empty && !matchesSearch(parsedSearch, jobSearchFields(job))) return false;
     if (excludes.length > 0) {
-      const corpus = `${job.title} ${job.company} ${job.locationRaw} ${job.skills.join(" ")} ${job.descriptionSnippet}`.toLowerCase();
-      if (excludes.some((ex) => corpus.includes(ex))) return false;
+      const corpus = `${job.title} ${job.company} ${job.locationRaw} ${job.skills.join(" ")} ${job.descriptionSnippet}`;
+      if (excludes.some((ex) => ex.test(corpus))) return false;
     }
     return true;
   });
@@ -124,20 +144,24 @@ export function filterAndSortJobs(
       if (diff !== 0) return diff;
     }
     if (f.sortBy === "salary_desc") {
-      return annualizedSalary(b) - annualizedSalary(a);
-    }
-    if (f.sortBy === "geo_confidence") {
-      return b.geoConfidence - a.geoConfidence;
-    }
-    if (f.sortBy === "company_asc") {
-      return a.company.localeCompare(b.company);
+      const diff = annualizedSalary(b) - annualizedSalary(a);
+      if (diff !== 0) return diff;
+    } else if (f.sortBy === "geo_confidence") {
+      const diff = b.geoConfidence - a.geoConfidence;
+      if (diff !== 0) return diff;
+    } else if (f.sortBy === "company_asc") {
+      const diff = a.company.localeCompare(b.company, "en");
+      if (diff !== 0) return diff;
     }
     // Rank by the real posted time. Jobs with no posted date go last (their "first seen" time is
     // just when we scraped them, so it must not push them above genuinely new postings).
     const ta = a.publishedAt ? Date.parse(a.publishedAt) : Number.NEGATIVE_INFINITY;
     const tb = b.publishedAt ? Date.parse(b.publishedAt) : Number.NEGATIVE_INFINITY;
-    if (ta === tb) return Date.parse(b.firstSeenAt) - Date.parse(a.firstSeenAt);
-    return tb - ta;
+    if (ta !== tb) return tb - ta;
+    const seen = Date.parse(b.firstSeenAt) - Date.parse(a.firstSeenAt);
+    if (seen) return seen;
+    // Stable, deterministic order so the list doesn't reshuffle between renders.
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
   return sorted;
 }
@@ -177,20 +201,22 @@ export function filterAndSortLeads(
 
   const sorted = [...filtered];
   sorted.sort((a, b) => {
-    if (f.sortBy === "company_asc") return a.companyName.localeCompare(b.companyName);
-    if (f.sortBy === "newest") {
-      return (
-        Date.parse(b.publishedAt || b.firstSeenAt) -
-        Date.parse(a.publishedAt || a.firstSeenAt)
-      );
-    }
-    return b.urgencyScore - a.urgencyScore;
+    let diff = 0;
+    if (f.sortBy === "company_asc") diff = a.companyName.localeCompare(b.companyName, "en");
+    else if (f.sortBy === "newest") {
+      diff =
+        Date.parse(b.publishedAt || b.firstSeenAt) - Date.parse(a.publishedAt || a.firstSeenAt);
+    } else diff = b.urgencyScore - a.urgencyScore;
+    if (diff) return diff;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
   return sorted;
 }
 
 function escapeCsvCell(val: unknown): string {
-  const str = String(val ?? "");
+  let str = String(val ?? "");
+  // Spreadsheet apps execute cells starting with these characters as formulas.
+  if (/^[=+\-@\t\r]/.test(str)) str = `'${str}`;
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

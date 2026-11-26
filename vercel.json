@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
+  "regions": [
+    "iad1"
+  ],
   "functions": {
     "src/app/api/stream/live/route.ts": {
       "maxDuration": 300

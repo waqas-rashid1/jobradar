@@ -21,7 +21,7 @@ async function main() {
   const secret = args.secret || process.env.INGEST_SECRET || "";
   const platforms = (
     args.platforms ||
-    "indeed,ziprecruiter,glassdoor,monster,careerbuilder,jobright,idealist,powertofly,aquent,theladders"
+    "hiring_cafe,simplyhired,aapc,workforgood,indeed,ziprecruiter,glassdoor,monster,careerbuilder,jobright,idealist,powertofly,aquent,theladders"
   )
     .split(",")
     .map((s) => s.trim())

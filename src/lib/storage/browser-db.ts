@@ -32,15 +32,35 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveJobsToBrowser(jobs: JobListing[]): Promise<void> {
+/** Replaces the whole store so deduplicated or evicted records don't come back on reload. */
+async function replaceStore<T>(storeName: string, records: T[]): Promise<boolean> {
   try {
     const db = await openDb();
-    const tx = db.transaction(STORE_JOBS, "readwrite");
-    const store = tx.objectStore(STORE_JOBS);
-    for (const j of jobs) store.put(j);
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      store.clear();
+      for (const r of records) store.put(r);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    });
   } catch {
-    // Ignore private browsing quota errors gracefully
+    return false;
   }
+}
+
+export function isBrowserStorageAvailable(): Promise<boolean> {
+  return openDb()
+    .then((db) => {
+      db.close();
+      return true;
+    })
+    .catch(() => false);
+}
+
+export async function saveJobsToBrowser(jobs: JobListing[]): Promise<boolean> {
+  return replaceStore(STORE_JOBS, jobs);
 }
 
 export async function loadJobsFromBrowser(): Promise<JobListing[]> {
@@ -57,15 +77,8 @@ export async function loadJobsFromBrowser(): Promise<JobListing[]> {
   }
 }
 
-export async function saveLeadsToBrowser(leads: AnnotationLead[]): Promise<void> {
-  try {
-    const db = await openDb();
-    const tx = db.transaction(STORE_LEADS, "readwrite");
-    const store = tx.objectStore(STORE_LEADS);
-    for (const l of leads) store.put(l);
-  } catch {
-    // Ignore
-  }
+export async function saveLeadsToBrowser(leads: AnnotationLead[]): Promise<boolean> {
+  return replaceStore(STORE_LEADS, leads);
 }
 
 export async function loadLeadsFromBrowser(): Promise<AnnotationLead[]> {

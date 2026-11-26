@@ -200,6 +200,8 @@ export interface JobFilterState {
   salaryMin?: number;
   salaryMax?: number;
   salaryCurrency?: string;
+  /** Free-text location match (city/country), e.g. from "onsite in Lahore". */
+  locationQuery?: string;
   onlyWithSalary: boolean;
   requiredSkills: string[];
   verificationTiers: VerificationTier[];

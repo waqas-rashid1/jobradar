@@ -11,7 +11,21 @@ interface DbDriver {
   updateLeadStatus: (
     id: string,
     patch: Partial<Pick<AnnotationLead, "pipelineStatus" | "notes" | "draftedEmail" | "draftedLinkedinDm">>
-  ) => Promise<void>;
+  ) => Promise<boolean>;
+}
+
+type LeadUserFields = Pick<AnnotationLead, "pipelineStatus" | "notes" | "draftedEmail" | "draftedLinkedinDm">;
+
+/** Re-discovering a company must not wipe what the user already did with that lead. */
+export function preserveLeadUserFields(incoming: AnnotationLead, existing?: AnnotationLead | null): AnnotationLead {
+  if (!existing) return incoming;
+  const keep: Partial<LeadUserFields> = {
+    pipelineStatus: existing.pipelineStatus !== "new" ? existing.pipelineStatus : incoming.pipelineStatus,
+    notes: existing.notes ?? incoming.notes,
+    draftedEmail: existing.draftedEmail ?? incoming.draftedEmail,
+    draftedLinkedinDm: existing.draftedLinkedinDm ?? incoming.draftedLinkedinDm,
+  };
+  return { ...incoming, ...keep, firstSeenAt: existing.firstSeenAt || incoming.firstSeenAt };
 }
 
 const memJobs = new Map<string, JobListing>();
@@ -52,7 +66,11 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                   published_at = COALESCE(excluded.published_at, jobs.published_at),
-                  payload = excluded.payload`,
+                  payload = json_set(
+                    excluded.payload,
+                    '$.firstSeenAt',
+                    COALESCE(json_extract(jobs.payload, '$.firstSeenAt'), json_extract(excluded.payload, '$.firstSeenAt'))
+                  )`,
           args: [
             job.id,
             job.dedupKey,
@@ -71,8 +89,13 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
       });
       return res.rows.map((r) => JSON.parse(String(r.payload)) as JobListing);
     },
-    async upsertLeads(leads) {
-      for (const lead of leads) {
+    async upsertLeads(incoming) {
+      for (const raw of incoming) {
+        const prev = await client.execute({ sql: `SELECT payload FROM leads WHERE id = ?`, args: [raw.id] });
+        const lead = preserveLeadUserFields(
+          raw,
+          prev.rows.length ? (JSON.parse(String(prev.rows[0].payload)) as AnnotationLead) : null
+        );
         await client.execute({
           sql: `INSERT INTO leads (id, urgency_score, first_seen_at, payload)
                 VALUES (?, ?, ?, ?)
@@ -82,7 +105,7 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
           args: [lead.id, lead.urgencyScore, lead.firstSeenAt, JSON.stringify(lead)],
         });
       }
-      return leads.length;
+      return incoming.length;
     },
     async listLeads(limit = 300) {
       const res = await client.execute({
@@ -96,13 +119,14 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
         sql: `SELECT payload FROM leads WHERE id = ?`,
         args: [id],
       });
-      if (res.rows.length === 0) return;
+      if (res.rows.length === 0) return false;
       const current = JSON.parse(String(res.rows[0].payload)) as AnnotationLead;
       const updated = { ...current, ...patch };
       await client.execute({
         sql: `UPDATE leads SET payload = ? WHERE id = ?`,
         args: [JSON.stringify(updated), id],
       });
+      return true;
     },
   };
 }
@@ -137,7 +161,11 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
           VALUES (${job.id}, ${job.dedupKey}, ${job.publishedAt}, ${job.firstSeenAt}, ${JSON.stringify(job)}::jsonb)
           ON CONFLICT (id) DO UPDATE SET
             published_at = COALESCE(EXCLUDED.published_at, jobs.published_at),
-            payload = EXCLUDED.payload
+            payload = jsonb_set(
+              EXCLUDED.payload,
+              '{firstSeenAt}',
+              COALESCE(jobs.payload->'firstSeenAt', EXCLUDED.payload->'firstSeenAt')
+            )
         `;
       }
       return jobs.length;
@@ -148,8 +176,10 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
       `;
       return rows.map((r) => r.payload as JobListing);
     },
-    async upsertLeads(leads) {
-      for (const lead of leads) {
+    async upsertLeads(incoming) {
+      for (const raw of incoming) {
+        const prev = await sql`SELECT payload FROM leads WHERE id = ${raw.id}`;
+        const lead = preserveLeadUserFields(raw, prev.length ? (prev[0].payload as AnnotationLead) : null);
         await sql`
           INSERT INTO leads (id, urgency_score, first_seen_at, payload)
           VALUES (${lead.id}, ${lead.urgencyScore}, ${lead.firstSeenAt}, ${JSON.stringify(lead)}::jsonb)
@@ -158,7 +188,7 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
             payload = EXCLUDED.payload
         `;
       }
-      return leads.length;
+      return incoming.length;
     },
     async listLeads(limit = 300) {
       const rows = await sql`
@@ -168,9 +198,10 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
     },
     async updateLeadStatus(id, patch) {
       const rows = await sql`SELECT payload FROM leads WHERE id = ${id}`;
-      if (rows.length === 0) return;
+      if (rows.length === 0) return false;
       const updated = { ...(rows[0].payload as AnnotationLead), ...patch };
       await sql`UPDATE leads SET payload = ${JSON.stringify(updated)}::jsonb WHERE id = ${id}`;
+      return true;
     },
   };
 }
@@ -179,7 +210,10 @@ function getMemoryDriver(): DbDriver {
   return {
     kind: "memory",
     async upsertJobs(jobs) {
-      for (const j of jobs) memJobs.set(j.id, j);
+      for (const j of jobs) {
+        const prev = memJobs.get(j.id);
+        memJobs.set(j.id, prev ? { ...j, firstSeenAt: prev.firstSeenAt || j.firstSeenAt } : j);
+      }
       return jobs.length;
     },
     async listJobs(limit = 500) {
@@ -188,7 +222,7 @@ function getMemoryDriver(): DbDriver {
         .slice(0, limit);
     },
     async upsertLeads(leads) {
-      for (const l of leads) memLeads.set(l.id, l);
+      for (const l of leads) memLeads.set(l.id, preserveLeadUserFields(l, memLeads.get(l.id)));
       return leads.length;
     },
     async listLeads(limit = 300) {
@@ -198,7 +232,9 @@ function getMemoryDriver(): DbDriver {
     },
     async updateLeadStatus(id, patch) {
       const cur = memLeads.get(id);
-      if (cur) memLeads.set(id, { ...cur, ...patch });
+      if (!cur) return false;
+      memLeads.set(id, { ...cur, ...patch });
+      return true;
     },
   };
 }

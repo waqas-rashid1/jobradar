@@ -65,9 +65,17 @@ export async function fetchGreenhouseBoard(
           min_cents?: number;
           max_cents?: number;
           currency_type?: string;
+          title?: string;
+          blurb?: string;
         }>)
       : [];
     const pay = payRanges[0];
+    const payLabel = `${pay?.title || ""} ${pay?.blurb || ""}`.toLowerCase();
+    const payPeriod: JobListing["salaryPeriod"] = /\bhour/.test(payLabel)
+      ? "hour"
+      : /\bmonth/.test(payLabel)
+      ? "month"
+      : "year";
     const depts = Array.isArray(j.departments)
       ? (j.departments as Array<{ name?: string }>).map((d) => d.name).filter(Boolean)
       : [];
@@ -87,9 +95,10 @@ export async function fetchGreenhouseBoard(
       salaryMin: pay?.min_cents ? Math.round(pay.min_cents / 100) : undefined,
       salaryMax: pay?.max_cents ? Math.round(pay.max_cents / 100) : undefined,
       salaryCurrency: pay?.currency_type,
-      salaryPeriod: "year",
+      salaryPeriod: payPeriod,
       descriptionHtmlOrText: String(j.content || ""),
-      publishedRaw: (j.first_published as string) || (j.updated_at as string) || null,
+      // updated_at changes on every edit, so it is not a posting date.
+      publishedRaw: (j.first_published as string) || null,
       verificationTier: "direct_ats",
       extraSkills: depts as string[],
     });
@@ -149,6 +158,28 @@ export async function fetchLeverBoard(
   });
 }
 
+const ashbyBoardStatus = new Map<string, { up: boolean; at: number }>();
+
+async function isAshbyHostedBoardUp(slug: string): Promise<boolean> {
+  const cached = ashbyBoardStatus.get(slug);
+  if (cached && Date.now() - cached.at < 6 * 3_600_000) return cached.up;
+  let up = true;
+  try {
+    const res = await fetch(`https://jobs.ashbyhq.com/${encodeURIComponent(slug)}`, {
+      method: "GET",
+      redirect: "follow",
+      signal: AbortSignal.timeout(5_000),
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; GlobalPulseScout/1.0)" },
+    });
+    up = res.status !== 404;
+    res.body?.cancel().catch(() => {});
+  } catch {
+    up = true; // network hiccup: keep the API URLs rather than guessing
+  }
+  ashbyBoardStatus.set(slug, { up, at: Date.now() });
+  return up;
+}
+
 export async function fetchAshbyBoard(
   slug: string,
   companyName: string,
@@ -157,8 +188,14 @@ export async function fetchAshbyBoard(
   const url = `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(
     slug
   )}?includeCompensation=true`;
-  const res = await fetchJsonSafe<{ jobs?: Array<Record<string, unknown>> }>(url, 9_500);
+  const [res, hostedBoardUp] = await Promise.all([
+    fetchJsonSafe<{ jobs?: Array<Record<string, unknown>> }>(url, 9_500),
+    isAshbyHostedBoardUp(slug),
+  ]);
   if (!res.ok || !res.data?.jobs) return [];
+  // Some companies (e.g. PostHog) disable the hosted Ashby board, so every jobUrl 404s; their own
+  // careers page is the working destination.
+  const fallbackUrl = domain ? `https://${domain}/careers` : `https://jobs.ashbyhq.com/${slug}`;
 
   return res.data.jobs.map((j) => {
     const comp = (j.compensation as Record<string, unknown> | undefined) || {};
@@ -175,8 +212,8 @@ export async function fetchAshbyBoard(
       companyDomain: domain ? `https://${domain}` : undefined,
       source: "ashby",
       sourceLabel: `Ashby (${companyName})`,
-      sourceUrl: String(j.jobUrl || `https://jobs.ashbyhq.com/${slug}`),
-      applyUrl: String(j.applyUrl || j.jobUrl || `https://jobs.ashbyhq.com/${slug}`),
+      sourceUrl: hostedBoardUp ? String(j.jobUrl || fallbackUrl) : fallbackUrl,
+      applyUrl: hostedBoardUp ? String(j.jobUrl || j.applyUrl || fallbackUrl) : fallbackUrl,
       atsType: "ashby",
       locationRaw: locAll,
       explicitWorkplace: String(j.workplaceType || ""),
@@ -224,7 +261,7 @@ export async function fetchWorkableBoard(
         sourceUrl: jobUrl,
         applyUrl: jobUrl,
         atsType: "workable",
-        locationRaw: j.remote ? `Remote • ${locStr || "Global"}` : locStr,
+        locationRaw: j.remote ? ["Remote", locStr].filter(Boolean).join(" • ") : locStr,
         country: loc.country ? String(loc.country) : undefined,
         explicitWorkplace: j.remote ? "Remote" : null,
         employmentTypeHint: String(j.type || ""),
@@ -264,7 +301,7 @@ export async function fetchSmartRecruitersBoard(
       sourceUrl: jobUrl,
       applyUrl: jobUrl,
       atsType: "smartrecruiters",
-      locationRaw: loc.remote ? `Remote • ${locStr}` : locStr,
+      locationRaw: loc.remote ? ["Remote", locStr].filter(Boolean).join(" • ") : locStr,
       country: loc.country ? String(loc.country) : undefined,
       explicitWorkplace: loc.remote ? "Remote" : null,
       employmentTypeHint: String((j.typeOfEmployment as { label?: string } | undefined)?.label || ""),

@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
 import type { PlatformId, VerificationTier } from "@/types";
 import { normalizeRawJob, type RawJobInput } from "@/lib/normalizer";
+import { fetchPublicText } from "@/lib/net/public-fetch";
 import type { JobListing } from "@/types";
 
 const BROWSER_HEADERS = {
@@ -136,7 +137,10 @@ export function extractJsonLdJobs(
   for (const p of postings) {
     const title = p.title || p.name;
     if (!title) continue;
-    const company = p.hiringOrganization?.name || new URL(pageUrl).hostname.replace(/^www\./, "");
+    // A job board's own hostname is not the employer; only a direct career site can stand in.
+    const company =
+      p.hiringOrganization?.name ||
+      (source === "direct_website" ? new URL(pageUrl).hostname.replace(/^www\./, "") : "");
     const locObj = Array.isArray(p.jobLocation) ? p.jobLocation[0] : p.jobLocation;
     const countryVal = locObj?.address?.addressCountry;
     const countryStr =
@@ -202,9 +206,10 @@ export function extractJsonLdJobs(
 export async function scrapeDirectCareerUrl(targetUrl: string): Promise<{
   jobs: JobListing[];
   detectedAtsLinks: string[];
+  error?: string;
 }> {
-  const res = await fetchTextSafe(targetUrl, 10_000);
-  if (!res.ok || !res.text) return { jobs: [], detectedAtsLinks: [] };
+  const res = await fetchPublicText(targetUrl, 10_000);
+  if (!res.ok || !res.text) return { jobs: [], detectedAtsLinks: [], error: res.error || `HTTP ${res.status}` };
 
   const hostname = new URL(res.finalUrl).hostname.replace(/^www\./, "");
   const jsonLdJobs = extractJsonLdJobs(
@@ -253,7 +258,7 @@ export async function scrapeDirectCareerUrl(targetUrl: string): Promise<{
         sourceLabel: `Direct (${hostname})`,
         sourceUrl: absUrl,
         applyUrl: absUrl,
-        locationRaw: "Check Career Page",
+        locationRaw: "",
         descriptionHtmlOrText: $(el).closest("li,div,tr,article").text().slice(0, 500),
         verificationTier: "direct_ats",
       });

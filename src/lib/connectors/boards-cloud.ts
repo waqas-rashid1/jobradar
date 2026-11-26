@@ -53,7 +53,7 @@ export async function fetchHiringCafe(query: string): Promise<JobListing[]> {
             const info = item.job_information || item;
             const title = info.title || item.title;
             if (!title) continue;
-            const company = item.v5_processed_company_data?.name || item.company || "HiringCafe Employer";
+            const company = item.v5_processed_company_data?.name || item.company || "";
             const applyUrl = item.apply_url || `https://hiring.cafe/job/${item.objectID || ""}`;
             const listing = normalizeRawJob({
               title: String(title),
@@ -62,7 +62,7 @@ export async function fetchHiringCafe(query: string): Promise<JobListing[]> {
               sourceLabel: "Hiring Cafe",
               sourceUrl: applyUrl,
               applyUrl,
-              locationRaw: String(info.location || item.v5_processed_job_data?.formatted_workplace_location || "Remote"),
+              locationRaw: String(info.location || item.v5_processed_job_data?.formatted_workplace_location || ""),
               explicitWorkplace: item.v5_processed_job_data?.workplace_type || null,
               descriptionHtmlOrText: String(info.description || ""),
               publishedRaw: item.estimated_publish_date || item.posted_at || null,
@@ -91,7 +91,7 @@ export async function fetchHiringCafe(query: string): Promise<JobListing[]> {
       jobs.push(
         normalizeRawJob({
           title: heading,
-          company: "HiringCafe Direct Employer",
+          company: "",
           source: "hiring_cafe",
           sourceLabel: "Hiring Cafe",
           sourceUrl: url,
@@ -112,7 +112,12 @@ export async function fetchLinkedInGuest(query: string): Promise<JobListing[]> {
   const kw = encodeURIComponent(query || "Business Analyst");
   // f_WT=2 filters Remote on LinkedIn; sortBy=DD returns newest first
   const url = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${kw}&location=Worldwide&f_WT=2&sortBy=DD&start=0`;
-  const res = await fetchTextSafe(url, 9_000);
+  let res = await fetchTextSafe(url, 8_000);
+  if (!res.ok && (res.status === 429 || res.status === 0 || res.status >= 500)) {
+    // The guest endpoint rate-limits bursts; one short retry recovers most runs.
+    await new Promise((r) => setTimeout(r, 1_200));
+    res = await fetchTextSafe(url, 8_000);
+  }
   if (!res.ok || !res.text) return [];
 
   const $ = cheerio.load(res.text);
@@ -129,14 +134,16 @@ export async function fetchLinkedInGuest(query: string): Promise<JobListing[]> {
     jobs.push(
       normalizeRawJob({
         title,
-        company: company || "LinkedIn Employer",
+        company,
         source: "linkedin",
         sourceLabel: "LinkedIn",
         sourceUrl: link.split("?")[0],
         applyUrl: link.split("?")[0],
-        locationRaw: location || "Remote",
+        // The card location is the country/city the remote role is scoped to.
+        locationRaw: location,
+        // Workplace comes from LinkedIn's own remote filter (f_WT=2) on this search.
         explicitWorkplace: "Remote",
-        descriptionHtmlOrText: `${title} at ${company}. Location: ${location}.`,
+        descriptionHtmlOrText: `${title} at ${company || "an unlisted company"}. Location: ${location || "not listed"}.`,
         publishedRaw: timeAttr || null,
         verificationTier: "official_board",
       })
@@ -157,25 +164,34 @@ export async function fetchDice(query: string): Promise<JobListing[]> {
 
   const $ = cheerio.load(res.text);
   const jobs: JobListing[] = [];
-  $("a[href*='/job-detail/']").each((_, el) => {
-    const title = $(el).text().replace(/\s+/g, " ").trim();
+  const seen = new Set<string>();
+  $("a[data-testid='job-search-job-detail-link'], a[href*='/job-detail/']").each((_, el) => {
     const href = $(el).attr("href");
-    if (!title || title.length < 4 || !href) return;
-    const card = $(el).closest("div, article, li");
-    const cardText = card.text().replace(/\s+/g, " ").trim();
-    const ageMatch = cardText.match(/(Today|\d+\s*(?:h|d|day|days)\s*ago)/i);
+    const title = ($(el).attr("aria-label") || $(el).text()).replace(/\s+/g, " ").trim();
+    if (!href || !title || title.length < 4 || /^view details/i.test(title) || seen.has(href)) return;
+    const card = $(el).closest("div:has([data-testid='job-card-company-name'])");
+    if (card.length === 0) return;
+    seen.add(href);
+    const company = card.find("[data-testid='job-card-company-name']").first().text().trim();
+    // "Remote • Yesterday" / "Remote • 3 days ago" / "New York, NY • Today"
+    const meta = card
+      .find("p")
+      .toArray()
+      .map((p) => $(p).text().replace(/\s+/g, " ").trim())
+      .find((t) => /•/.test(t)) || "";
+    const [locPart, agePart] = meta.split("•").map((x) => x.trim());
     jobs.push(
       normalizeRawJob({
         title,
-        company: "Dice Employer",
+        company,
         source: "dice",
         sourceLabel: "Dice",
         sourceUrl: absUrl(href, url),
         applyUrl: absUrl(href, url),
-        locationRaw: /\bremote\b/i.test(cardText) ? "Remote" : "Check Listing",
+        locationRaw: locPart || "",
         explicitWorkplace: "Remote",
-        descriptionHtmlOrText: cardText.slice(0, 800),
-        publishedRaw: ageMatch?.[1] ?? null,
+        descriptionHtmlOrText: card.text().replace(/\s+/g, " ").trim().slice(0, 800),
+        publishedRaw: agePart || null,
         verificationTier: "official_board",
       })
     );
@@ -201,7 +217,8 @@ export async function fetchSimplyHired(query: string): Promise<JobListing[]> {
     const href = linkEl.attr("href");
     if (!title || !href) return;
     const text = $(el).text().replace(/\s+/g, " ").trim();
-    const company = $(el).find("[data-testid='companyName'], span").first().text().trim() || "SimplyHired Employer";
+    const company = $(el).find("[data-testid='companyName']").first().text().trim();
+    const location = $(el).find("[data-testid='searchSerpJobLocation']").first().text().trim();
     const ageMatch = text.match(/\b(\d+\s*[hd])\b/i);
     jobs.push(
       normalizeRawJob({
@@ -211,7 +228,7 @@ export async function fetchSimplyHired(query: string): Promise<JobListing[]> {
         sourceLabel: "SimplyHired",
         sourceUrl: absUrl(href, url),
         applyUrl: absUrl(href, url),
-        locationRaw: "Remote",
+        locationRaw: location || "Remote",
         explicitWorkplace: "Remote",
         descriptionHtmlOrText: text.slice(0, 700),
         publishedRaw: ageMatch?.[1] ?? null,
@@ -245,7 +262,7 @@ export async function fetchAapcJobs(query: string): Promise<JobListing[]> {
     jobs.push(
       normalizeRawJob({
         title,
-        company: "AAPC Healthcare Employer",
+        company: "",
         source: "aapc",
         sourceLabel: "AAPC Job Board",
         sourceUrl: absUrl(href, "https://jobs.aapc.com/"),
@@ -283,13 +300,13 @@ export async function fetchWorkForGood(query: string): Promise<JobListing[]> {
     jobs.push(
       normalizeRawJob({
         title,
-        company: "WorkForGood Nonprofit",
+        company: "",
         source: "workforgood",
         sourceLabel: "WorkForGood",
         sourceUrl: absUrl(href, url),
         applyUrl: absUrl(href, url),
-        locationRaw: "Remote",
-        explicitWorkplace: "Remote",
+        locationRaw: text.includes("Workplace Remote") ? "Remote" : "",
+        explicitWorkplace: text.includes("Workplace Remote") ? "Remote" : null,
         descriptionHtmlOrText: text.slice(0, 700),
         verificationTier: "official_board",
       })
@@ -395,7 +412,7 @@ export async function fetchDiversityJobs(query: string): Promise<JobListing[]> {
     jobs.push(
       normalizeRawJob({
         title,
-        company: "DiversityJobs Employer",
+        company: $(el).closest("li, div, article, td").find("[class*='company'], .company").first().text().trim(),
         source: "diversityjobs",
         sourceLabel: "DiversityJobs",
         sourceUrl: absUrl(careerPath, "https://diversityjobs.com"),
@@ -411,6 +428,19 @@ export async function fetchDiversityJobs(query: string): Promise<JobListing[]> {
   return jobs.slice(0, 35);
 }
 
+interface WellfoundListing {
+  id?: string | number;
+  title?: string;
+  slug?: string;
+  remote?: boolean;
+  liveStartAt?: number;
+  locationNames?: string[];
+  acceptedRemoteLocationNames?: string[];
+  compensation?: string;
+  description?: string;
+  jobType?: string;
+}
+
 export async function fetchWellfoundCloud(query: string): Promise<JobListing[]> {
   const slug = encodeURIComponent(
     (query || "business-analyst").toLowerCase().replace(/[^a-z0-9]+/g, "-")
@@ -422,32 +452,50 @@ export async function fetchWellfoundCloud(query: string): Promise<JobListing[]> 
   const jsonLd = extractJsonLdJobs(res.text, url, "wellfound", "Wellfound", "official_board");
   if (jsonLd.length > 0) return jsonLd.slice(0, 35);
 
+  // Wellfound embeds its search results (company + listing) as Apollo state in __NEXT_DATA__.
   const $ = cheerio.load(res.text);
+  const raw = $("#__NEXT_DATA__").text().trim();
+  if (!raw) return [];
+  let apollo: Record<string, Record<string, unknown>> = {};
+  try {
+    apollo = JSON.parse(raw)?.props?.pageProps?.apolloState?.data ?? {};
+  } catch {
+    return [];
+  }
+
   const jobs: JobListing[] = [];
-  $("a[href*='/jobs/']").each((_, el) => {
-    const title = $(el).text().replace(/\s+/g, " ").trim();
-    const href = $(el).attr("href");
-    if (!title || title.length < 4 || !href) return;
-    const card = $(el).closest("div, section, article");
-    const text = card.text().replace(/\s+/g, " ").trim();
-    const ageMatch = text.match(/\b(\d+\s*(?:day|days|month|months|h|d)\s*ago)\b/i);
-    jobs.push(
-      normalizeRawJob({
-        title,
-        company: card.find("h2").first().text().trim() || "Wellfound Startup",
-        source: "wellfound",
-        sourceLabel: "Wellfound",
-        sourceUrl: absUrl(href, "https://wellfound.com"),
-        applyUrl: absUrl(href, "https://wellfound.com"),
-        locationRaw: /everywhere/i.test(text) ? "Remote only • Everywhere" : "Remote / Startup",
-        explicitWorkplace: /remote/i.test(text) ? "Remote" : null,
-        explicitWorldwide: /everywhere/i.test(text),
-        descriptionHtmlOrText: text.slice(0, 800),
-        publishedRaw: ageMatch?.[1] ?? null,
-        verificationTier: "official_board",
-      })
-    );
-  });
+  for (const [key, startup] of Object.entries(apollo)) {
+    if (!key.startsWith("StartupResult:")) continue;
+    const company = String(startup.name || "");
+    const refs = Array.isArray(startup.highlightedJobListings)
+      ? (startup.highlightedJobListings as Array<{ __ref?: string }>)
+      : [];
+    for (const ref of refs) {
+      const listing = (ref.__ref ? apollo[ref.__ref] : undefined) as WellfoundListing | undefined;
+      if (!listing?.title || !listing.id) continue;
+      const jobUrl = `https://wellfound.com/jobs/${listing.id}-${listing.slug || ""}`;
+      const accepted = listing.acceptedRemoteLocationNames ?? [];
+      const places = accepted.length > 0 ? accepted : listing.locationNames ?? [];
+      jobs.push(
+        normalizeRawJob({
+          id: `wellfound_${listing.id}`,
+          title: listing.title,
+          company,
+          source: "wellfound",
+          sourceLabel: "Wellfound",
+          sourceUrl: jobUrl,
+          applyUrl: jobUrl,
+          locationRaw: [listing.remote ? "Remote" : "", places.join(", ")].filter(Boolean).join(" • "),
+          explicitWorkplace: listing.remote ? "Remote" : null,
+          employmentTypeHint: listing.jobType || null,
+          salaryRaw: listing.compensation || null,
+          descriptionHtmlOrText: listing.description || "",
+          publishedRaw: listing.liveStartAt ?? null,
+          verificationTier: "official_board",
+        })
+      );
+    }
+  }
   return jobs.slice(0, 35);
 }
 

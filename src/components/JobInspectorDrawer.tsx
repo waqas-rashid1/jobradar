@@ -11,7 +11,10 @@ import {
   X,
 } from "lucide-react";
 import type { JobListing, LLMRuntimeConfig } from "@/types";
-import { formatLiveAge } from "@/lib/freshness";
+import { formatSalary } from "@/lib/format";
+import { formatLiveAge, formatPostedAge } from "@/lib/freshness";
+import { postLlm } from "@/lib/llm/client";
+import { safeHref } from "@/lib/net/safe-url";
 
 interface JobInspectorDrawerProps {
   job: JobListing | null;
@@ -38,17 +41,26 @@ export function JobInspectorDrawer({
     setAuditing(true);
     setAuditNote(null);
     try {
-      const res = await fetch("/api/llm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "audit_geo",
-          config: llmConfig,
-          job,
-        }),
+      const res = await postLlm("audit_geo", llmConfig, {
+        job: {
+          title: job.title,
+          locationRaw: job.locationRaw,
+          descriptionFull: (job.descriptionFull || "").slice(0, 20_000),
+          descriptionSnippet: (job.descriptionSnippet || "").slice(0, 5_000),
+          workplaceType: job.workplaceType,
+        },
       });
       const data = await res.json();
-      if (res.ok) {
+      if (!res.ok) {
+        setAuditNote(`Audit failed: ${data.error || `HTTP ${res.status}`}`);
+      } else if (data.providerUsed === "deterministic") {
+        // No model answered; keep the existing rule-based result instead of relabelling it as audited.
+        setAuditNote(
+          llmConfig.provider === "deterministic"
+            ? "Pick an LLM provider in settings to run an AI audit; showing the rule-based result."
+            : "No LLM answered (missing key, quota or error); kept the rule-based result."
+        );
+      } else {
         onUpdateJob({
           ...job,
           geoEligibility: data.geoEligibility,
@@ -57,6 +69,8 @@ export function JobInspectorDrawer({
         });
         setAuditNote(`Audited via ${data.providerUsed}`);
       }
+    } catch (err) {
+      setAuditNote(`Audit failed: ${err instanceof Error ? err.message : "network error"}`);
     } finally {
       setAuditing(false);
     }
@@ -119,7 +133,11 @@ export function JobInspectorDrawer({
                     ? "Worldwide / Pakistan Eligible"
                     : job.geoEligibility === "country_restricted"
                     ? "Country / Residency Restricted"
-                    : "Remote — Country Scope Unclear"}
+                    : job.geoEligibility === "emea_apac_friendly"
+                    ? "Regional (EMEA) — Pakistan not confirmed"
+                    : job.workplaceType === "remote"
+                    ? "Remote — Country Scope Unclear"
+                    : "Location Eligibility Unclear"}
                 </span>
                 <span className="text-xs opacity-75">
                   ({Math.round(job.geoConfidence * 100)}% confidence)
@@ -146,7 +164,9 @@ export function JobInspectorDrawer({
                 <Clock className="h-3.5 w-3.5 text-cyan-400" /> Source Publish Time
               </div>
               <div className="mt-1 text-sm font-semibold tabular-nums text-slate-100">
-                {job.publishedAt ? formatLiveAge(job.publishedAt, nowMs) : "Not published by source"}
+                {job.publishedAt
+                  ? formatPostedAge(job.publishedAt, job.timestampPrecision, nowMs)
+                  : "Not published by source"}
               </div>
               <div className="text-[11px] text-slate-500">
                 {job.publishedAt || "N/A"} • Precision: {job.timestampPrecision}
@@ -182,11 +202,7 @@ export function JobInspectorDrawer({
             <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5">
               <div className="text-slate-500">Compensation</div>
               <div className="mt-0.5 font-medium tabular-nums text-emerald-300">
-                {job.salaryMin || job.salaryMax
-                  ? `${job.salaryCurrency || "USD"} ${job.salaryMin?.toLocaleString() || ""}–${
-                      job.salaryMax?.toLocaleString() || ""
-                    }/${job.salaryPeriod || "yr"}`
-                  : job.salaryRaw || "Undisclosed"}
+                {formatSalary(job) || job.salaryRaw || "Undisclosed"}
               </div>
             </div>
           </div>
@@ -223,7 +239,7 @@ export function JobInspectorDrawer({
 
         <div className="flex items-center justify-between gap-3 border-t border-slate-800 p-4">
           <a
-            href={job.sourceUrl}
+            href={safeHref(job.sourceUrl)}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
@@ -231,7 +247,7 @@ export function JobInspectorDrawer({
             Source Listing <ExternalLink className="h-3.5 w-3.5" />
           </a>
           <a
-            href={job.applyUrl}
+            href={safeHref(job.applyUrl)}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"

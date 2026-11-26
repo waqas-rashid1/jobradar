@@ -4,7 +4,8 @@ import {
   DEFAULT_ATS_TARGETS,
   fetchAtsTarget,
 } from "@/lib/connectors/direct-ats";
-import { fetchHiringCafe } from "@/lib/connectors/boards-cloud";
+import { fetchHimalayas, fetchRemotive } from "@/lib/connectors/open-remote-apis";
+import { errorResponse } from "@/lib/net/request-guard";
 import {
   discoverGitHubAiLeads,
   discoverHackerNewsLeads,
@@ -23,8 +24,8 @@ const DiscoverSchema = z.object({
   sources: z
     .array(z.enum(["ats_hiring", "hackernews", "huggingface", "github", "yc_ai"]))
     .default(["ats_hiring", "hackernews", "huggingface", "github", "yc_ai"]),
-  modalities: z.array(z.string()).optional(),
-  customDomains: z.array(z.string()).optional(),
+  modalities: z.array(z.string().max(40)).max(10).optional(),
+  customDomains: z.array(z.string().trim().min(3).max(253)).max(6).optional(),
 });
 
 export async function POST(req: Request) {
@@ -39,8 +40,8 @@ export async function POST(req: Request) {
       tasks.push(
         Promise.allSettled([
           ...aiTargets.map((t) => fetchAtsTarget(t, "")),
-          fetchHiringCafe("annotator"),
-          fetchHiringCafe("data labeling"),
+          fetchHimalayas("annotation"),
+          fetchRemotive("data labeling"),
         ]).then((results) => {
           const allJobs = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
           const storedJobsPromise = db.listJobs(300).catch(() => []);
@@ -92,9 +93,6 @@ export async function POST(req: Request) {
       ranAt: new Date().toISOString(),
     });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Lead discovery failed" },
-      { status: 500 }
-    );
+    return errorResponse(err, "Lead discovery failed");
   }
 }

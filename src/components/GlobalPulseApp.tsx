@@ -31,8 +31,14 @@ import type {
 } from "@/types";
 import { DEFAULT_JOB_FILTERS, filterAndSortJobs, jobsToCsv } from "@/lib/filters";
 import { deduplicateJobs } from "@/lib/dedup";
-import { formatLiveAge } from "@/lib/freshness";
+import { CLIP_ACK, CLIP_READY } from "@/lib/bookmarklet";
+import { parseClipMessage } from "@/lib/clip-receiver";
+import { formatSalary } from "@/lib/format";
+import { formatLiveAge, formatPostedAge } from "@/lib/freshness";
+import { postLlm } from "@/lib/llm/client";
+import { safeHref } from "@/lib/net/safe-url";
 import {
+  isBrowserStorageAvailable,
   loadJobsFromBrowser,
   loadLeadsFromBrowser,
   loadSavedLLMConfig,
@@ -40,14 +46,13 @@ import {
   saveLeadsToBrowser,
   saveLLMConfig,
 } from "@/lib/storage/browser-db";
-import { mergeLeads } from "@/lib/leads/annotation-discovery";
+import { mergeLeads } from "@/lib/leads/merge";
 import { FilterSidebar } from "@/components/FilterSidebar";
 import { JobInspectorDrawer } from "@/components/JobInspectorDrawer";
 import { LeadsWorkspace } from "@/components/LeadsWorkspace";
 import { SettingsAndBridgeModal } from "@/components/SettingsAndBridgeModal";
 
 const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
-  "hiring_cafe",
   "greenhouse",
   "lever",
   "ashby",
@@ -56,17 +61,19 @@ const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "arbeitnow",
   "jobicy",
   "dice",
-  "simplyhired",
-  "workforgood",
   "flexa",
   "diversityjobs",
-  "aapc",
   "linkedin",
   "wellfound",
   "weworkremotely",
 ];
 
+// These boards reject server requests, so they only work through a real local browser.
 const TIER2_PLAYWRIGHT_PLATFORMS: PlatformId[] = [
+  "hiring_cafe",
+  "simplyhired",
+  "aapc",
+  "workforgood",
   "indeed",
   "ziprecruiter",
   "glassdoor",
@@ -78,6 +85,16 @@ const TIER2_PLAYWRIGHT_PLATFORMS: PlatformId[] = [
   "aquent",
   "theladders",
 ];
+
+/** Keeps memory and IndexedDB bounded during long live-stream sessions. */
+const MAX_JOBS_IN_MEMORY = 1500;
+const MAX_LEADS_IN_MEMORY = 600;
+
+function newestFirst(a: JobListing, b: JobListing): number {
+  return (
+    Date.parse(b.publishedAt || b.firstSeenAt) - Date.parse(a.publishedAt || a.firstSeenAt)
+  );
+}
 
 function downloadTextFile(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -115,6 +132,8 @@ export function GlobalPulseApp() {
   const [storageKind, setStorageKind] = useState<string>("initializing");
   const [diagnostics, setDiagnostics] = useState<ScrapeRunResult["connectorDiagnostics"]>([]);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [browserStorageOk, setBrowserStorageOk] = useState(true);
 
   const [llmConfig, setLlmConfig] = useState<LLMRuntimeConfig>({
     provider: "deterministic",
@@ -143,20 +162,72 @@ export function GlobalPulseApp() {
   const mergeIncomingJobs = useCallback((incoming: JobListing[]) => {
     if (incoming.length === 0) return;
     setJobs((prev) => {
-      const merged = deduplicateJobs([...incoming, ...prev]);
-      saveJobsToBrowser(merged.slice(0, 800));
-      return merged;
+      const merged = deduplicateJobs([...prev, ...incoming]);
+      return merged.length > MAX_JOBS_IN_MEMORY
+        ? merged.sort(newestFirst).slice(0, MAX_JOBS_IN_MEMORY)
+        : merged;
     });
   }, []);
 
+  // Known leads go first so their ids and the user's pipeline status/notes win the merge.
   const mergeIncomingLeads = useCallback((incoming: AnnotationLead[]) => {
     if (incoming.length === 0) return;
-    setLeads((prev) => {
-      const merged = mergeLeads([...incoming, ...prev]);
-      saveLeadsToBrowser(merged.slice(0, 400));
-      return merged;
-    });
+    setLeads((prev) => mergeLeads([...prev, ...incoming]).slice(0, MAX_LEADS_IN_MEMORY));
   }, []);
+
+  // Persist after hydration only, so the empty initial state never overwrites the saved store.
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => {
+      saveJobsToBrowser(jobs).then((ok) => {
+        if (!ok) setBrowserStorageOk(false);
+      });
+    }, 600);
+    return () => clearTimeout(t);
+  }, [jobs, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const t = setTimeout(() => {
+      saveLeadsToBrowser(leads).then((ok) => {
+        if (!ok) setBrowserStorageOk(false);
+      });
+    }, 600);
+    return () => clearTimeout(t);
+  }, [leads, hydrated]);
+
+  // Bookmarklet hand-off: the clip opens this app with ?clip=1 and posts the captured cards.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const opener = window.opener as Window | null;
+    if (params.get("clip") !== "1" || !opener) return;
+
+    let received = false;
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== opener) return;
+      const clip = parseClipMessage(ev.data);
+      if (!clip) return;
+      received = true;
+      mergeIncomingJobs(clip.jobs);
+      setFilters((prev) => ({ ...prev, search: "", freshness: "all" }));
+      setStatusBanner(`Captured ${clip.jobs.length} jobs from ${clip.host} (saved in this browser)`);
+      opener.postMessage({ type: CLIP_ACK, count: clip.jobs.length }, ev.origin);
+    };
+    window.addEventListener("message", onMessage);
+    // The opener's origin is unknown here; the ready ping carries no data, so "*" is safe.
+    const ping = setInterval(() => {
+      if (received || opener.closed) {
+        clearInterval(ping);
+        return;
+      }
+      opener.postMessage({ type: CLIP_READY }, "*");
+    }, 400);
+    return () => {
+      clearInterval(ping);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [mergeIncomingJobs]);
 
   const runLiveScrape = useCallback(
     async (overrideQuery?: string, applySearch: boolean = true) => {
@@ -174,7 +245,8 @@ export function GlobalPulseApp() {
       const customUrls = customUrlsInput
         .split(/[\n,\s]+/)
         .map((s) => s.trim())
-        .filter((s) => s.startsWith("http"));
+        .filter((s) => /^https?:\/\//i.test(s))
+        .slice(0, 8);
 
       const platforms = [...DEFAULT_SCRAPE_PLATFORMS];
       if (customUrls.length > 0) platforms.push("direct_website");
@@ -192,10 +264,16 @@ export function GlobalPulseApp() {
           }),
         });
         const data = await res.json();
+        if (!res.ok) {
+          setStatusBanner(`Scrape failed: ${data.error || `HTTP ${res.status}`}`);
+          return;
+        }
         if (Array.isArray(data.jobs)) {
           mergeIncomingJobs(data.jobs);
+          const total = data.connectorDiagnostics?.length || 0;
+          const okCount = data.connectorDiagnostics?.filter((d: { ok: boolean }) => d.ok).length || 0;
           setStatusBanner(
-            `"${q}": ${data.jobs.length} matching listings from ${data.connectorDiagnostics?.filter((d: { ok: boolean }) => d.ok).length || 0} connectors`
+            `"${q}": ${data.jobs.length} matching listings from ${okCount} of ${total} sources`
           );
         }
         if (Array.isArray(data.connectorDiagnostics)) {
@@ -218,12 +296,16 @@ export function GlobalPulseApp() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [localJobs, localLeads] = await Promise.all([
+      const [storageOk, localJobs, localLeads] = await Promise.all([
+        isBrowserStorageAvailable(),
         loadJobsFromBrowser(),
         loadLeadsFromBrowser(),
       ]);
-      if (!cancelled && localJobs.length > 0) setJobs(localJobs);
-      if (!cancelled && localLeads.length > 0) setLeads(localLeads);
+      if (cancelled) return;
+      setBrowserStorageOk(storageOk);
+      if (localJobs.length > 0) mergeIncomingJobs(localJobs);
+      if (localLeads.length > 0) mergeIncomingLeads(localLeads);
+      setHydrated(true);
 
       try {
         const [srvJobsRes, srvLeadsRes] = await Promise.all([
@@ -306,43 +388,58 @@ export function GlobalPulseApp() {
     [jobs, filters, nowMs]
   );
 
-  const subSecondCount = useMemo(
+  // Pills describe the list on screen, not everything ever scraped.
+  const postedLastHourCount = useMemo(
     () =>
-      jobs.filter((j) => (j.publishedAt ? nowMs - Date.parse(j.publishedAt) <= 3_600_000 : false))
-        .length,
-    [jobs, nowMs]
+      filteredJobs.filter((j) =>
+        j.publishedAt && j.timestampPrecision !== "day"
+          ? nowMs - Date.parse(j.publishedAt) <= 3_600_000
+          : false
+      ).length,
+    [filteredJobs, nowMs]
   );
-
-  const noPostedDateCount = useMemo(() => jobs.filter((j) => !j.publishedAt).length, [jobs]);
 
   const pakistanEligibleCount = useMemo(
-    () => jobs.filter((j) => j.pakistanEligible).length,
-    [jobs]
+    () => filteredJobs.filter((j) => j.pakistanEligible).length,
+    [filteredJobs]
   );
 
+  // How many extra jobs would show if undated postings were allowed in the time window.
+  const hiddenUndatedCount = useMemo(() => {
+    if (filters.freshness === "all" || filters.timestampMode !== "published") return 0;
+    const withUndated = filterAndSortJobs(jobs, { ...filters, timestampMode: "either" }, nowMs);
+    return Math.max(0, withUndated.length - filteredJobs.length);
+  }, [jobs, filters, nowMs, filteredJobs.length]);
+
   async function handleNaturalLlmFilter() {
-    if (!naturalPrompt.trim()) return;
+    const prompt = naturalPrompt.trim();
+    if (!prompt) return;
     try {
-      const res = await fetch("/api/llm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "translate_query",
-          config: llmConfig,
-          query: naturalPrompt,
-        }),
-      });
+      const res = await postLlm("translate_query", llmConfig, { query: prompt.slice(0, 500) });
       const data = await res.json();
+      if (!res.ok) {
+        setStatusBanner(`Auto-Filter failed: ${data.error || `HTTP ${res.status}`}`);
+        return;
+      }
       if (data.patch) {
-        setFilters((prev) => ({ ...prev, ...data.patch }));
+        setFilters((prev) => ({
+          ...prev,
+          // A new prompt replaces the previous prompt's constraints instead of stacking on them.
+          excludeKeywords: "",
+          locationQuery: undefined,
+          salaryMin: undefined,
+          salaryMax: undefined,
+          salaryCurrency: undefined,
+          ...data.patch,
+        }));
         setStatusBanner(data.summary);
         if (data.patch.search) {
           setScrapeQuery(data.patch.search);
           runLiveScrape(data.patch.search, false);
         }
       }
-    } catch {
-      // ignore
+    } catch (err) {
+      setStatusBanner(`Auto-Filter failed: ${err instanceof Error ? err.message : "network error"}`);
     }
   }
 
@@ -513,7 +610,11 @@ export function GlobalPulseApp() {
                       type="text"
                       placeholder="Scrape query (e.g. business analyst, AI trainer, SQL)"
                       value={scrapeQuery}
-                      onChange={(e) => setScrapeQuery(e.target.value)}
+                      maxLength={200}
+                      onChange={(e) => {
+                        setScrapeQuery(e.target.value);
+                        if (!e.target.value.trim()) setFilters((prev) => ({ ...prev, search: "" }));
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") runLiveScrape();
                       }}
@@ -538,6 +639,7 @@ export function GlobalPulseApp() {
                       type="text"
                       placeholder="Ask AI filter: e.g. remote BA worldwide > 80k < 1m"
                       value={naturalPrompt}
+                      maxLength={500}
                       onChange={(e) => setNaturalPrompt(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleNaturalLlmFilter();
@@ -600,17 +702,20 @@ export function GlobalPulseApp() {
                         onChange={(e) => setUsePlaywrightLocal(e.target.checked)}
                         className="accent-amber-400"
                       />
-                      Local Playwright (Indeed/Glassdoor/Zip/Jobright)
+                      Local Playwright (Indeed, Glassdoor, Zip, Hiring Cafe, SimplyHired, AAPC…)
                     </label>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span className="flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-1 text-[11px] tabular-nums text-emerald-300">
-                    <Activity className="h-3 w-3" /> {subSecondCount} posted &lt; 1h
+                    <Activity className="h-3 w-3" /> {postedLastHourCount} shown posted &lt; 1h
                   </span>
-                  <span className="rounded bg-cyan-500/10 px-2 py-1 text-[11px] tabular-nums text-cyan-300">
-                    {pakistanEligibleCount} Global/PK
+                  <span
+                    className="rounded bg-cyan-500/10 px-2 py-1 text-[11px] tabular-nums text-cyan-300"
+                    title="Shown jobs a Pakistan-based candidate can apply to (worldwide, Pakistan-listed or APAC-friendly)"
+                  >
+                    {pakistanEligibleCount} of {filteredJobs.length} shown open to PK
                   </span>
                   <button
                     type="button"
@@ -673,20 +778,24 @@ export function GlobalPulseApp() {
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <input
                   type="text"
+                  maxLength={200}
                   placeholder="Instant client filter across titles, companies, skills, descriptions..."
                   value={filters.search}
                   onChange={(e) => setFilters({ ...filters, search: e.target.value })}
                   className="min-w-[260px] flex-1 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-1.5 text-xs text-slate-200"
                 />
                 {statusBanner && <span className="text-[11px] text-cyan-300">{statusBanner}</span>}
-                {filters.freshness !== "all" &&
-                  filters.timestampMode === "published" &&
-                  noPostedDateCount > 0 && (
-                    <span className="text-[11px] text-amber-300">
-                      {noPostedDateCount} jobs hidden: their source gives no posted date (set Timestamp to
-                      &quot;Either&quot; to include them)
-                    </span>
-                  )}
+                {hiddenUndatedCount > 0 && (
+                  <span className="text-[11px] text-amber-300">
+                    {hiddenUndatedCount} more jobs have no posted date from their source (set Timestamp to
+                    &quot;Either&quot; to include them by first-seen time)
+                  </span>
+                )}
+                {filters.freshness !== "all" && filters.freshness !== "custom" && (
+                  <span className="text-[11px] text-slate-500">
+                    Time windows move with the clock, so jobs drop off as they age past the window.
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -709,14 +818,27 @@ export function GlobalPulseApp() {
                 filteredCount={filteredJobs.length}
               />
 
-              <section className="flex-1 space-y-3">
+              <section className="min-w-0 flex-1 space-y-3">
+                {!browserStorageOk && (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                    This browser is blocking local storage (private mode or storage disabled), so jobs and
+                    lead statuses will be lost when you close the tab.
+                  </div>
+                )}
                 {filteredJobs.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-800 bg-[#0b101b] p-12 text-center">
                     <p className="text-sm font-medium text-slate-200">
-                      No jobs match the current filter combination.
+                      {jobs.length === 0
+                        ? scraping
+                          ? "Scraping sources…"
+                          : "No jobs loaded yet. Run a scrape to fetch listings."
+                        : filters.search
+                          ? `None of the ${jobs.length} loaded jobs match "${filters.search}" with the current filters.`
+                          : `None of the ${jobs.length} loaded jobs match the current filters.`}
                     </p>
                     <p className="mt-1 text-xs text-slate-400">
-                      Try broadening the freshness window (e.g. from &lt;1s to &lt;24h or All Time), turning off strict geo-filter, or running a new scrape.
+                      Try a wider time window, turn off the Pakistan/worldwide-only filter, clear the search box, or
+                      run a new scrape.
                     </p>
                   </div>
                 ) : viewMode === "cards" ? (
@@ -755,7 +877,7 @@ export function GlobalPulseApp() {
                             <h3 className="mt-1.5 truncate text-sm font-bold text-slate-100 group-hover:text-cyan-300">
                               {job.title}
                             </h3>
-                            <p className="text-xs text-slate-400">
+                            <p className="truncate text-xs text-slate-400">
                               {job.company} • {job.locationRaw}
                             </p>
                           </div>
@@ -764,10 +886,10 @@ export function GlobalPulseApp() {
                             {job.publishedAt ? (
                               <>
                                 <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
-                                  Posted {formatLiveAge(job.publishedAt, nowMs)}
+                                  Posted {formatPostedAge(job.publishedAt, job.timestampPrecision, nowMs)}
                                 </div>
                                 <div className="mt-0.5 text-[10px] text-slate-500">
-                                  source date ({job.timestampPrecision})
+                                  {job.timestampPrecision === "day" ? "source gives date only" : "source timestamp"}
                                 </div>
                               </>
                             ) : (
@@ -801,14 +923,11 @@ export function GlobalPulseApp() {
                           <div className="flex items-center gap-2">
                             {(job.salaryMin || job.salaryMax) && (
                               <span className="text-xs font-semibold tabular-nums text-emerald-300">
-                                {job.salaryCurrency || "$"}
-                                {job.salaryMin?.toLocaleString() || ""}
-                                {job.salaryMax ? `–${job.salaryMax.toLocaleString()}` : ""}
-                                /{job.salaryPeriod === "hour" ? "hr" : "yr"}
+                                {formatSalary(job)}
                               </span>
                             )}
                             <a
-                              href={job.applyUrl}
+                              href={safeHref(job.applyUrl)}
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
@@ -864,16 +983,16 @@ export function GlobalPulseApp() {
                               )}
                             </td>
                             <td className="p-3 tabular-nums text-emerald-300">
-                              {job.salaryMin
-                                ? `${job.salaryCurrency || "USD"} ${job.salaryMin.toLocaleString()}`
-                                : "—"}
+                              {formatSalary(job) || "—"}
                             </td>
                             <td className="p-3 tabular-nums text-slate-300">
-                              {job.publishedAt ? formatLiveAge(job.publishedAt, nowMs) : "unknown"}
+                              {job.publishedAt
+                                ? formatPostedAge(job.publishedAt, job.timestampPrecision, nowMs)
+                                : `unknown (seen ${formatLiveAge(job.firstSeenAt, nowMs)})`}
                             </td>
                             <td className="p-3 text-right">
                               <a
-                                href={job.applyUrl}
+                                href={safeHref(job.applyUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
@@ -898,11 +1017,7 @@ export function GlobalPulseApp() {
             llmConfig={llmConfig}
             onAddLeads={mergeIncomingLeads}
             onUpdateLead={(updated) => {
-              setLeads((prev) => {
-                const next = prev.map((l) => (l.id === updated.id ? updated : l));
-                saveLeadsToBrowser(next);
-                return next;
-              });
+              setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
             }}
           />
         )}
@@ -915,11 +1030,7 @@ export function GlobalPulseApp() {
         onClose={() => setSelectedJob(null)}
         onUpdateJob={(updated) => {
           setSelectedJob(updated);
-          setJobs((prev) => {
-            const next = prev.map((j) => (j.id === updated.id ? updated : j));
-            saveJobsToBrowser(next);
-            return next;
-          });
+          setJobs((prev) => prev.map((j) => (j.id === updated.id ? updated : j)));
         }}
       />
 

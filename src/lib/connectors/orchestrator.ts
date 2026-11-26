@@ -1,16 +1,12 @@
 import type { JobListing, PlatformId, ScrapeRunResult } from "@/types";
 import { CONNECTOR_MAP } from "@/lib/connectors/catalog";
 import {
-  fetchAapcJobs,
   fetchBestEffortHtmlBoard,
   fetchDice,
   fetchDiversityJobs,
   fetchFlexa,
-  fetchHiringCafe,
   fetchLinkedInGuest,
-  fetchSimplyHired,
   fetchWellfoundCloud,
-  fetchWorkForGood,
 } from "@/lib/connectors/boards-cloud";
 import {
   DEFAULT_ATS_TARGETS,
@@ -35,7 +31,12 @@ export interface ScrapeRequestParams {
   usePlaywrightOnLocal?: boolean;
 }
 
+/** Boards that answer 403 (or render nothing) to server requests; only a real browser works. */
 const TIER2_PLAYWRIGHT_IDS = new Set<PlatformId>([
+  "hiring_cafe",
+  "simplyhired",
+  "aapc",
+  "workforgood",
   "indeed",
   "ziprecruiter",
   "glassdoor",
@@ -54,20 +55,12 @@ async function runSingleCloudConnector(
   customUrls: string[]
 ): Promise<{ jobs: JobListing[]; message?: string }> {
   switch (source) {
-    case "hiring_cafe":
-      return { jobs: await fetchHiringCafe(query) };
     case "linkedin":
       return { jobs: await fetchLinkedInGuest(query) };
     case "dice":
       return { jobs: await fetchDice(query) };
-    case "simplyhired":
-      return { jobs: await fetchSimplyHired(query) };
-    case "aapc":
-      return { jobs: await fetchAapcJobs(query) };
     case "wellfound":
       return { jobs: await fetchWellfoundCloud(query) };
-    case "workforgood":
-      return { jobs: await fetchWorkForGood(query) };
     case "flexa":
       return { jobs: await fetchFlexa(query) };
     case "diversityjobs":
@@ -143,7 +136,10 @@ async function runSingleCloudConnector(
         customUrls.slice(0, 8).map((u) => scrapeDirectCareerUrl(u))
       );
       const jobs = resList.flatMap((r) => (r.status === "fulfilled" ? r.value.jobs : []));
-      return { jobs };
+      const errors = resList
+        .map((r, i) => (r.status === "fulfilled" && r.value.error ? `${customUrls[i]}: ${r.value.error}` : ""))
+        .filter(Boolean);
+      return { jobs, message: errors.length ? `Skipped ${errors.join("; ")}` : undefined };
     }
     default:
       return {
@@ -151,6 +147,18 @@ async function runSingleCloudConnector(
         message: "Bot-protected on cloud; enable Local Playwright Worker or Bookmarklet.",
       };
   }
+}
+
+/** Keeps the whole run well inside the 60s function limit even if a source hangs. */
+const CONNECTOR_DEADLINE_MS = 20_000;
+const PLAYWRIGHT_DEADLINE_MS = 120_000;
+
+function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
 export async function runUnifiedScrape(
@@ -175,7 +183,11 @@ export async function runUnifiedScrape(
       const t0 = Date.now();
       const meta = CONNECTOR_MAP.get(source);
       try {
-        const res = await runSingleCloudConnector(source, params.query, customUrls);
+        const res = await withDeadline(
+          runSingleCloudConnector(source, params.query, customUrls),
+          CONNECTOR_DEADLINE_MS,
+          source
+        );
         // Strict AND search across title/company/skills/description. Direct career URLs the
         // user pasted explicitly are always kept.
         const matched =
@@ -186,6 +198,10 @@ export async function runUnifiedScrape(
           matched.length !== res.jobs.length
             ? `${matched.length} of ${res.jobs.length} fetched match "${params.query}"`
             : undefined;
+        const emptyNote =
+          res.jobs.length === 0 && !res.message
+            ? "Source returned no listings (blocked, rate-limited or empty)"
+            : undefined;
         return {
           source,
           sourceLabel: meta?.name || source,
@@ -193,7 +209,7 @@ export async function runUnifiedScrape(
           count: matched.length,
           durationMs: Date.now() - t0,
           modeUsed: "cloud_http" as const,
-          message: [res.message, fetchedNote].filter(Boolean).join(" • ") || undefined,
+          message: [res.message, fetchedNote, emptyNote].filter(Boolean).join(" • ") || undefined,
           jobs: matched,
         };
       } catch (err) {
@@ -222,19 +238,7 @@ export async function runUnifiedScrape(
     }
   }
 
-  // Handle Tier 2 Playwright-gated boards + any cloud board that hit anti-bot walls (0 results)
-  const emptyCloudWithPwFallback = connectorDiagnostics
-    .filter((d) => !d.ok && !TIER2_PLAYWRIGHT_IDS.has(d.source))
-    .map((d) => d.source)
-    .filter((id) =>
-      ["hiring_cafe", "simplyhired", "aapc", "workforgood"].includes(id)
-    );
-  const pwNeeded = Array.from(
-    new Set([
-      ...uniquePlatforms.filter((p) => TIER2_PLAYWRIGHT_IDS.has(p)),
-      ...emptyCloudWithPwFallback,
-    ])
-  );
+  const pwNeeded = uniquePlatforms.filter((p) => TIER2_PLAYWRIGHT_IDS.has(p));
   const isVercel = Boolean(process.env.VERCEL);
 
   if (pwNeeded.length > 0 && !isVercel && params.usePlaywrightOnLocal) {
@@ -242,7 +246,11 @@ export async function runUnifiedScrape(
       const { runPlaywrightForPlatforms } = await import(
         /* webpackIgnore: true */ "../../../worker/playwright-runner"
       );
-      const pwRes = await runPlaywrightForPlatforms(pwNeeded, params.query);
+      const pwRes = await withDeadline(
+        runPlaywrightForPlatforms(pwNeeded, params.query),
+        PLAYWRIGHT_DEADLINE_MS,
+        "playwright"
+      );
       allJobs.push(
         ...pwRes.jobs.filter((j) => matchesSearch(parsedQuery, jobSearchFields(j)))
       );

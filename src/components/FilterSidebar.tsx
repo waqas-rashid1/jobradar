@@ -136,6 +136,15 @@ function Section({
   );
 }
 
+/** datetime-local works in the user's local time, so an ISO (UTC) string must be converted. */
+function isoToLocalInput(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function FilterSidebar({
   filters,
   onChange,
@@ -204,11 +213,16 @@ export function FilterSidebar({
 
           {filters.freshness === "custom" && (
             <div className="grid grid-cols-1 gap-1.5 pt-1">
+              {!filters.customSinceIso && !filters.customUntilIso && (
+                <p className="text-[10px] text-amber-300">
+                  Pick a start and/or end time; with both empty every job matches.
+                </p>
+              )}
               <label className="text-[11px] text-slate-400">
-                From (UTC/Local)
+                From (your local time)
                 <input
                   type="datetime-local"
-                  value={filters.customSinceIso ? filters.customSinceIso.slice(0, 16) : ""}
+                  value={isoToLocalInput(filters.customSinceIso)}
                   onChange={(e) =>
                     onChange({
                       ...filters,
@@ -222,7 +236,7 @@ export function FilterSidebar({
                 Until
                 <input
                   type="datetime-local"
-                  value={filters.customUntilIso ? filters.customUntilIso.slice(0, 16) : ""}
+                  value={isoToLocalInput(filters.customUntilIso)}
                   onChange={(e) =>
                     onChange({
                       ...filters,
@@ -458,10 +472,15 @@ export function FilterSidebar({
             />
             Disclosed salary only
           </label>
+          <p className="text-[10px] leading-snug text-slate-500">
+            Yearly amounts in the selected currency (USD if none). Monthly and hourly pay is converted
+            to yearly; jobs paying in other currencies are excluded when a min/max is set.
+          </p>
           <div className="grid grid-cols-2 gap-1.5">
             <input
               type="number"
-              placeholder="Min"
+              min={0}
+              placeholder="Min / year"
               value={filters.salaryMin ?? ""}
               onChange={(e) =>
                 onChange({
@@ -473,7 +492,8 @@ export function FilterSidebar({
             />
             <input
               type="number"
-              placeholder="Max"
+              min={0}
+              placeholder="Max / year"
               value={filters.salaryMax ?? ""}
               onChange={(e) =>
                 onChange({
@@ -496,6 +516,7 @@ export function FilterSidebar({
             <option value="EUR">EUR</option>
             <option value="GBP">GBP</option>
             <option value="PKR">PKR</option>
+            <option value="INR">INR</option>
           </select>
         </Section>
 
@@ -563,6 +584,19 @@ export function FilterSidebar({
                 <span>{t.label}</span>
               </label>
             ))}
+          </div>
+          <div className="pt-2">
+            <label className="text-[11px] text-slate-400">
+              Location contains (city or country)
+              <input
+                type="text"
+                maxLength={80}
+                placeholder="e.g. Lahore, Germany"
+                value={filters.locationQuery || ""}
+                onChange={(e) => onChange({ ...filters, locationQuery: e.target.value || undefined })}
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+              />
+            </label>
           </div>
           <div className="pt-2">
             <label className="text-[11px] text-slate-400">

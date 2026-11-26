@@ -15,6 +15,7 @@ import {
 } from "@/lib/classifiers/role-and-skills";
 import { computeJobDedupKey } from "@/lib/dedup";
 import { parseSourceTimestamp } from "@/lib/freshness";
+import { safeHttpUrl } from "@/lib/net/safe-url";
 
 export interface RawJobInput {
   id?: string;
@@ -105,10 +106,25 @@ function stableHash(input: string): string {
   return (hash >>> 0).toString(36);
 }
 
+export const UNKNOWN_COMPANY = "Company not listed";
+
+/** Board-generated stand-ins ("Dice Employer") that are not real employer names. */
+const PLACEHOLDER_COMPANY =
+  /^(unknown(?:\s+company)?|company\s+not\s+listed|n\/?a|confidential|[\w.]+\s+(?:employer|startup|nonprofit|healthcare\s+employer|direct\s+employer)|remote\s+employer|captured\s+employer|hn\s+startup)$/i;
+
+export function isPlaceholderCompany(name: string | undefined | null): boolean {
+  const n = (name || "").trim();
+  return !n || PLACEHOLDER_COMPANY.test(n);
+}
+
 export function normalizeRawJob(raw: RawJobInput, nowMs: number = Date.now()): JobListing {
-  const title = raw.title.trim();
-  const company = raw.company.trim() || "Unknown Company";
-  const locationRaw = (raw.locationRaw || "").trim();
+  const title = raw.title.replace(/\s+/g, " ").trim().slice(0, 300);
+  const company = isPlaceholderCompany(raw.company)
+    ? UNKNOWN_COMPANY
+    : raw.company.replace(/\s+/g, " ").trim().slice(0, 160);
+  const locationRaw = (raw.locationRaw || "").replace(/\s+/g, " ").trim().slice(0, 300);
+  const sourceUrl = safeHttpUrl(raw.sourceUrl);
+  const applyUrl = safeHttpUrl(raw.applyUrl) || sourceUrl;
   const descPlain = stripHtml(raw.descriptionHtmlOrText || "");
   const combined = `${title}\n${locationRaw}\n${descPlain}`;
 
@@ -124,16 +140,20 @@ export function normalizeRawJob(raw: RawJobInput, nowMs: number = Date.now()): J
   const nowIso = new Date(nowMs).toISOString();
   const firstSeenAt = raw.firstSeenAt || nowIso;
 
-  const parsedSalary =
-    raw.salaryMin || raw.salaryMax
+  const structuredSalary =
+    (raw.salaryMin && raw.salaryMin > 0) || (raw.salaryMax && raw.salaryMax > 0)
       ? {
-          salaryMin: raw.salaryMin,
-          salaryMax: raw.salaryMax,
-          salaryCurrency: raw.salaryCurrency || "USD",
-          salaryPeriod: raw.salaryPeriod || "year",
+          salaryMin: raw.salaryMin && raw.salaryMin > 0 ? raw.salaryMin : undefined,
+          salaryMax: raw.salaryMax && raw.salaryMax > 0 ? raw.salaryMax : undefined,
+          salaryCurrency: raw.salaryCurrency?.trim().toUpperCase() || undefined,
+          salaryPeriod: raw.salaryPeriod || "unknown",
           salaryRaw: raw.salaryRaw || undefined,
         }
-      : parseSalaryRange(raw.salaryRaw || descPlain.slice(0, 1200));
+      : null;
+  const fromRaw = structuredSalary ? null : parseSalaryRange(raw.salaryRaw);
+  const parsedSalary =
+    structuredSalary ??
+    (fromRaw && (fromRaw.salaryMin || fromRaw.salaryMax) ? fromRaw : parseSalaryRange(descPlain));
 
   const skills = Array.from(
     new Set([...(raw.extraSkills ?? []), ...extractSkills(combined)])
@@ -143,24 +163,24 @@ export function normalizeRawJob(raw: RawJobInput, nowMs: number = Date.now()): J
   const roleCategory = classifyRoleCategory(title, descPlain);
   const employmentType = detectEmploymentType(combined, raw.employmentTypeHint);
   const seniority = detectSeniority(title, descPlain);
-  const dedupKey = computeJobDedupKey(title, company);
+  const dedupKey = computeJobDedupKey(title, company, locationRaw, sourceUrl);
   const id =
     raw.id ||
-    `${raw.source}_${stableHash(`${raw.source}|${raw.sourceUrl}|${title}|${company}`)}`;
+    `${raw.source}_${stableHash(`${raw.source}|${sourceUrl}|${title}|${company}`)}`;
 
   return {
     id,
     dedupKey,
     title,
     company,
-    companyDomain: raw.companyDomain,
+    companyDomain: safeHttpUrl(raw.companyDomain) || undefined,
     source: raw.source,
     sourceLabel: raw.sourceLabel,
     alsoFoundOn: [],
-    sourceUrl: raw.sourceUrl,
-    applyUrl: raw.applyUrl || raw.sourceUrl,
+    sourceUrl,
+    applyUrl,
     atsType: raw.atsType,
-    locationRaw: locationRaw || "Remote / Unspecified",
+    locationRaw: locationRaw || "Location not specified",
     country: raw.country,
     workplaceType: geo.workplaceType,
     geoEligibility: geo.geoEligibility,

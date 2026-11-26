@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "Real-time multifunctional job & B2B annotation lead intelligence scraper",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",

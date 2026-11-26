@@ -5,10 +5,16 @@ import type {
   JobListing,
   LeadSignalType,
 } from "@/types";
-import { fetchJsonSafe, fetchTextSafe } from "@/lib/connectors/http-utils";
+import { fetchJsonSafe } from "@/lib/connectors/http-utils";
+import { fetchPublicText } from "@/lib/net/public-fetch";
 import { detectAnnotationNeed } from "@/lib/classifiers/role-and-skills";
+import { companyKey } from "@/lib/dedup";
+import { computeLeadUrgency, isPlatformHost, mergeLeads } from "@/lib/leads/merge";
 import { parseSourceTimestamp } from "@/lib/freshness";
-import { stripHtml } from "@/lib/normalizer";
+import { safeHttpUrl } from "@/lib/net/safe-url";
+import { isPlaceholderCompany, stripHtml } from "@/lib/normalizer";
+
+export { computeLeadUrgency, isPlatformHost, mergeLeads };
 
 function normalizeDomain(rawUrlOrDomain: string): string {
   try {
@@ -21,111 +27,52 @@ function normalizeDomain(rawUrlOrDomain: string): string {
   }
 }
 
-export function computeLeadUrgency(signals: LeadSignalType[], publishedAt: string | null, modalities: AnnotationModality[]): number {
-  let score = 20;
-  if (signals.includes("active_annotator_hiring")) score += 40;
-  if (signals.includes("ml_data_ops_leadership")) score += 25;
-  if (signals.includes("hackernews_live_hiring_launch")) score += 22;
-  if (signals.includes("huggingface_active_dataset_model")) score += 18;
-  if (signals.includes("github_ai_vision_repo")) score += 16;
-  if (signals.includes("yc_ai_startup")) score += 15;
-  if (signals.includes("direct_domain_crawl")) score += 12;
-
-  score += Math.min(12, modalities.length * 4);
-
-  if (publishedAt) {
-    const ageHours = (Date.now() - Date.parse(publishedAt)) / 3_600_000;
-    if (ageHours <= 1) score += 12;
-    else if (ageHours <= 24) score += 8;
-    else if (ageHours <= 168) score += 4;
-  }
-
-  return Math.min(100, Math.max(10, score));
-}
-
-export function mergeLeads(leads: AnnotationLead[]): AnnotationLead[] {
-  const byKey = new Map<string, AnnotationLead>();
-  for (const lead of leads) {
-    const key = (lead.companyDomain || lead.companyName).toLowerCase().trim();
-    const cur = byKey.get(key);
-    if (!cur) {
-      byKey.set(key, lead);
-      continue;
-    }
-    const modalities = Array.from(new Set([...cur.modalities, ...lead.modalities]));
-    const signalTypes = Array.from(new Set([...cur.signalTypes, ...lead.signalTypes]));
-    const signalEvidence = Array.from(new Set([...cur.signalEvidence, ...lead.signalEvidence])).slice(0, 6);
-    const publicEmails = Array.from(new Set([...cur.publicEmails, ...lead.publicEmails]));
-    const activeRoles = [...cur.activeRoles, ...lead.activeRoles].slice(0, 8);
-    const publishedAt = cur.publishedAt || lead.publishedAt;
-
-    byKey.set(key, {
-      ...cur,
-      websiteUrl: cur.websiteUrl || lead.websiteUrl,
-      careersUrl: cur.careersUrl || lead.careersUrl,
-      contactUrl: cur.contactUrl || lead.contactUrl,
-      linkedinUrl: cur.linkedinUrl || lead.linkedinUrl,
-      githubUrl: cur.githubUrl || lead.githubUrl,
-      huggingfaceUrl: cur.huggingfaceUrl || lead.huggingfaceUrl,
-      publicEmails,
-      modalities,
-      signalTypes,
-      signalEvidence,
-      activeRoles,
-      publishedAt,
-      urgencyScore: computeLeadUrgency(signalTypes, publishedAt, modalities),
-    });
-  }
-  return Array.from(byKey.values()).sort((a, b) => b.urgencyScore - a.urgencyScore);
-}
-
 export function extractLeadsFromJobs(jobs: JobListing[]): AnnotationLead[] {
   const out: AnnotationLead[] = [];
   const nowIso = new Date().toISOString();
 
   for (const job of jobs) {
+    if (isPlaceholderCompany(job.company) || job.company === "Company not listed") continue;
     const full = `${job.title} ${job.descriptionFull || job.descriptionSnippet}`;
     const check = detectAnnotationNeed(job.title, full);
-    const isOpsLead = /\b(head of data|data operations|ml data|annotation lead|labeling manager|ground truth)\b/i.test(
+    const isOpsLead = /\b(head of data operations|data operations (?:lead|manager)|ml data (?:lead|manager|ops)|annotation (?:lead|manager)|labeling (?:lead|manager)|ground truth (?:lead|manager))\b/i.test(
       job.title
     );
     if (!check.isAnnotationRelated && !isOpsLead && job.roleCategory !== "annotation_labeling") {
       continue;
     }
 
-    const domain = job.companyDomain
-      ? normalizeDomain(job.companyDomain)
-      : normalizeDomain(job.applyUrl);
+    // Only a real company website counts as the domain; an ATS or board URL is not the company.
+    const ownDomain = job.companyDomain ? normalizeDomain(job.companyDomain) : "";
+    const domain = ownDomain && !isPlatformHost(ownDomain) ? ownDomain : "";
     const signals: LeadSignalType[] = [
       isOpsLead ? "ml_data_ops_leadership" : "active_annotator_hiring",
     ];
-    const modalities: AnnotationModality[] =
-      check.modalities.length > 0 ? check.modalities : ["text_nlp_rlhf"];
     const emails = Array.from(
       new Set((full.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || []).slice(0, 3))
     );
 
     out.push({
-      id: `lead_${domain}_${job.company.toLowerCase().replace(/[^a-z0-9]+/g, "")}`,
+      id: `lead_${domain || "co"}_${companyKey(job.company)}`,
       companyName: job.company,
       companyDomain: domain,
-      websiteUrl: job.companyDomain || `https://${domain}`,
-      careersUrl: job.applyUrl,
+      websiteUrl: domain ? `https://${domain}` : "",
+      careersUrl: safeHttpUrl(job.applyUrl) || undefined,
       publicEmails: emails,
       country: job.country,
       industry: job.roleCategory === "medical_aapc" ? "Healthcare / Clinical AI" : "AI & Data Operations",
       companyStage: job.companyStage,
       companySize: job.companySize,
-      modalities,
+      modalities: check.modalities,
       signalTypes: signals,
       signalEvidence: [
-        `Actively hiring "${job.title}" on ${job.sourceLabel} (${job.locationRaw})`,
+        `Hiring "${job.title}" on ${job.sourceLabel} (${job.locationRaw})`,
       ],
-      urgencyScore: computeLeadUrgency(signals, job.publishedAt, modalities),
+      urgencyScore: computeLeadUrgency(signals, job.publishedAt, check.modalities),
       activeRoles: [
         {
           title: job.title,
-          url: job.applyUrl,
+          url: safeHttpUrl(job.applyUrl),
           source: job.sourceLabel,
           postedAt: job.publishedAt,
         },
@@ -137,6 +84,21 @@ export function extractLeadsFromJobs(jobs: JobListing[]): AnnotationLead[] {
     });
   }
   return mergeLeads(out);
+}
+
+const hfOrgCache = new Map<string, boolean>();
+
+/** Hugging Face model authors are often individuals; only organizations are companies. */
+async function isHuggingFaceOrganization(name: string): Promise<boolean> {
+  const cached = hfOrgCache.get(name);
+  if (cached !== undefined) return cached;
+  const res = await fetchJsonSafe<Record<string, unknown>>(
+    `https://huggingface.co/api/organizations/${encodeURIComponent(name)}/overview`,
+    5_000
+  );
+  const isOrg = res.ok && Boolean(res.data);
+  if (res.ok || res.status === 404) hfOrgCache.set(name, isOrg);
+  return isOrg;
 }
 
 export async function discoverHuggingFaceLeads(
@@ -166,6 +128,7 @@ export async function discoverHuggingFaceLeads(
     )
   );
 
+  const candidates: Array<{ org: string; fullId: string; tag: (typeof tagMap)[number]; model: Record<string, unknown> }> = [];
   for (const res of settled) {
     if (res.status !== "fulfilled") continue;
     const { tag, data } = res.value;
@@ -173,39 +136,59 @@ export async function discoverHuggingFaceLeads(
       const fullId = String(model.id || "");
       const [org] = fullId.split("/");
       if (!org || org.length < 3 || /^(user|test|demo)/i.test(org)) continue;
-      // Prefer organizations with multiple downloads/likes or commercial naming
       const downloads = Number(model.downloads || 0);
       const likes = Number(model.likes || 0);
-      if (downloads < 5 && likes < 1) continue;
-
-      const ts = parseSourceTimestamp(model.lastModified as string);
-      const signals: LeadSignalType[] = ["huggingface_active_dataset_model"];
-      const modalities: AnnotationModality[] = [tag.modality];
-
-      leads.push({
-        id: `lead_hf_${org.toLowerCase()}`,
-        companyName: org,
-        companyDomain: `${org.toLowerCase()}.ai`,
-        websiteUrl: `https://huggingface.co/${org}`,
-        huggingfaceUrl: `https://huggingface.co/${org}`,
-        publicEmails: [],
-        industry: "AI Model / Dataset Org",
-        modalities,
-        signalTypes: signals,
-        signalEvidence: [
-          `Updated ${tag.tag} model "${fullId}" on Hugging Face (${downloads} downloads, ${likes} likes)`,
-        ],
-        urgencyScore: computeLeadUrgency(signals, ts.publishedAt, modalities),
-        activeRoles: [],
-        publishedAt: ts.publishedAt,
-        timestampPrecision: ts.precision,
-        firstSeenAt: nowIso,
-        pipelineStatus: "new",
-      });
+      if (downloads < 50 && likes < 3) continue;
+      candidates.push({ org, fullId, tag, model });
     }
+  }
+  const uniqueOrgs = Array.from(new Set(candidates.map((c) => c.org))).slice(0, 40);
+  const orgChecks = await Promise.all(uniqueOrgs.map((o) => isHuggingFaceOrganization(o)));
+  const verifiedOrgs = new Set(uniqueOrgs.filter((_, i) => orgChecks[i]));
+
+  for (const { org, fullId, tag, model } of candidates) {
+    if (!verifiedOrgs.has(org)) continue;
+    const downloads = Number(model.downloads || 0);
+    const likes = Number(model.likes || 0);
+
+    const ts = parseSourceTimestamp(model.lastModified as string);
+    const signals: LeadSignalType[] = ["huggingface_active_dataset_model"];
+    const modalities: AnnotationModality[] = [tag.modality];
+
+    leads.push({
+      id: `lead_hf_${org.toLowerCase()}`,
+      companyName: org,
+      // The Hugging Face profile is the only verified web presence we have for this org.
+      companyDomain: `huggingface.co/${org}`,
+      websiteUrl: `https://huggingface.co/${org}`,
+      huggingfaceUrl: `https://huggingface.co/${org}`,
+      publicEmails: [],
+      industry: "AI model / dataset organization (Hugging Face)",
+      modalities,
+      signalTypes: signals,
+      signalEvidence: [
+        `Updated ${tag.tag} model "${fullId}" on Hugging Face (${downloads} downloads, ${likes} likes)`,
+      ],
+      urgencyScore: computeLeadUrgency(signals, ts.publishedAt, modalities),
+      activeRoles: [],
+      publishedAt: ts.publishedAt,
+      timestampPrecision: ts.precision,
+      firstSeenAt: nowIso,
+      pipelineStatus: "new",
+    });
   }
 
   return mergeLeads(leads).slice(0, 25);
+}
+
+/** HN job posts are titled like "Acme (YC W24) Is Hiring ..." or "Acme is hiring a ...". */
+export function companyFromHnJobTitle(title: string): string {
+  const m =
+    title.match(/^(.{2,60}?)\s*\((?:YC|S\d|W\d)[^)]*\)/i) ||
+    title.match(/^(.{2,60}?)\s+(?:is|are)\s+hiring\b/i);
+  if (!m) return "";
+  const name = m[1].replace(/^\s*(?:hiring|launch hn|show hn)\s*:?\s*/i, "").trim();
+  return name.length >= 2 && !isPlaceholderCompany(name) ? name : "";
 }
 
 export async function discoverHackerNewsLeads(): Promise<AnnotationLead[]> {
@@ -214,15 +197,7 @@ export async function discoverHackerNewsLeads(): Promise<AnnotationLead[]> {
     "https://hacker-news.firebaseio.com/v0/jobstories.json",
     6_000
   );
-  const newIdsRes = await fetchJsonSafe<number[]>(
-    "https://hacker-news.firebaseio.com/v0/newstories.json",
-    6_000
-  );
-
-  const ids = [
-    ...(jobIdsRes.data || []).slice(0, 25),
-    ...(newIdsRes.data || []).slice(0, 20),
-  ];
+  const ids = (jobIdsRes.data || []).slice(0, 40);
   if (ids.length === 0) return [];
 
   const items = await Promise.allSettled(
@@ -238,25 +213,27 @@ export async function discoverHackerNewsLeads(): Promise<AnnotationLead[]> {
   for (const r of items) {
     if (r.status !== "fulfilled" || !r.value.data) continue;
     const item = r.value.data;
+    if (item.type !== "job" || item.dead || item.deleted) continue;
     const title = String(item.title || "");
     const text = stripHtml(String(item.text || ""));
     const combined = `${title} ${text}`;
 
     if (
-      !/\b(ai|ml|vision|annotat|label|rlhf|eval|llm|speech|audio|voice|ocr|robotics|autonomous|medical\s+ai|dataset|data\s+ops)\b/i.test(
+      !/\b(ai|ml|machine learning|computer vision|annotat\w*|label(?:ing|ling)|rlhf|evals?|llms?|speech|audio|voice|ocr|robotics|autonomous|dataset|data\s+ops)\b/i.test(
         combined
       )
     ) {
       continue;
     }
 
-    const url = String(item.url || `https://news.ycombinator.com/item?id=${String(item.id)}`);
-    const domain = item.url ? normalizeDomain(String(item.url)) : "news.ycombinator.com";
-    const companyMatch = title.match(/^([A-Z][A-Za-z0-9.& -]{1,35}?)\s*(?:\(|is\s+hiring|:|-)/);
-    const companyName = companyMatch ? companyMatch[1].trim() : domain.split(".")[0] || "YC/HN Startup";
+    const companyName = companyFromHnJobTitle(title);
+    if (!companyName) continue;
+
+    const hnUrl = `https://news.ycombinator.com/item?id=${String(item.id)}`;
+    const postUrl = safeHttpUrl(item.url) || hnUrl;
+    const postDomain = item.url ? normalizeDomain(String(item.url)) : "";
+    const domain = postDomain && !isPlatformHost(postDomain) ? postDomain : "";
     const check = detectAnnotationNeed(title, text);
-    const modalities: AnnotationModality[] =
-      check.modalities.length > 0 ? check.modalities : ["text_nlp_rlhf"];
     const ts = parseSourceTimestamp(item.time as number);
     const signals: LeadSignalType[] = ["hackernews_live_hiring_launch"];
     const emails = Array.from(
@@ -267,17 +244,15 @@ export async function discoverHackerNewsLeads(): Promise<AnnotationLead[]> {
       id: `lead_hn_${String(item.id)}`,
       companyName,
       companyDomain: domain,
-      websiteUrl: url,
+      websiteUrl: domain ? `https://${domain}` : "",
+      careersUrl: postUrl,
       publicEmails: emails,
-      industry: "Tech / AI Startup (YC & HN)",
-      modalities,
+      industry: "Tech / AI startup (HN job post)",
+      modalities: check.modalities,
       signalTypes: signals,
-      signalEvidence: [`HN Live (${item.type}): "${title.slice(0, 120)}"`],
-      urgencyScore: computeLeadUrgency(signals, ts.publishedAt, modalities),
-      activeRoles:
-        item.type === "job"
-          ? [{ title, url, source: "Hacker News Jobs", postedAt: ts.publishedAt }]
-          : [],
+      signalEvidence: [`HN job post: "${title.slice(0, 120)}"`],
+      urgencyScore: computeLeadUrgency(signals, ts.publishedAt, check.modalities),
+      activeRoles: [{ title, url: postUrl, source: "Hacker News Jobs", postedAt: ts.publishedAt }],
       publishedAt: ts.publishedAt,
       timestampPrecision: ts.precision,
       firstSeenAt: nowIso,
@@ -303,10 +278,11 @@ export async function discoverGitHubAiLeads(): Promise<AnnotationLead[]> {
     if (owner.type !== "Organization" || !owner.login) continue;
     const desc = String(repo.description || "");
     const check = detectAnnotationNeed(String(repo.name || ""), desc);
-    const modalities: AnnotationModality[] =
-      check.modalities.length > 0 ? check.modalities : ["image_video_cv"];
-    const homepage = String(repo.homepage || "");
-    const domain = homepage ? normalizeDomain(homepage) : `${owner.login.toLowerCase()}.dev`;
+    const modalities: AnnotationModality[] = check.modalities;
+    const homepage = safeHttpUrl(repo.homepage);
+    const homeDomain = homepage ? normalizeDomain(homepage) : "";
+    const domain =
+      homeDomain && !isPlatformHost(homeDomain) ? homeDomain : `github.com/${owner.login}`;
     const ts = parseSourceTimestamp((repo.pushed_at as string) || (repo.updated_at as string));
     const signals: LeadSignalType[] = ["github_ai_vision_repo"];
 
@@ -356,20 +332,20 @@ export async function discoverYcStartupLeads(): Promise<AnnotationLead[]> {
     .slice(0, 35);
 
   return targets.map((c) => {
-    const website = String(c.website || "");
-    const domain = website ? normalizeDomain(website) : `${String(c.slug || "yc")}.com`;
+    const website = safeHttpUrl(c.website);
+    const ycProfile = `ycombinator.com/companies/${String(c.slug || "")}`;
+    const domain = website ? normalizeDomain(website) : ycProfile;
     const fullDesc = `${String(c.one_liner || "")} ${String(c.long_description || "")}`;
     const check = detectAnnotationNeed(String(c.name || ""), fullDesc);
-    const modalities: AnnotationModality[] =
-      check.modalities.length > 0 ? check.modalities : ["text_nlp_rlhf"];
+    const modalities: AnnotationModality[] = check.modalities;
+    // YC's "isHiring" covers any role, so it is not evidence of annotator hiring.
     const signals: LeadSignalType[] = ["yc_ai_startup"];
-    if (c.isHiring) signals.push("active_annotator_hiring");
 
     return {
       id: `lead_yc_${String(c.id || c.slug)}`,
       companyName: String(c.name || ""),
       companyDomain: domain,
-      websiteUrl: website || `https://www.ycombinator.com/companies/${String(c.slug || "")}`,
+      websiteUrl: website || `https://www.${ycProfile}`,
       publicEmails: [],
       country: String(c.all_locations || ""),
       industry: String(c.industry || "AI / YC Startup"),
@@ -400,8 +376,14 @@ export async function enrichCompanyDomain(rawUrlOrDomain: string): Promise<Annot
     : `https://${domain}`;
   const nowIso = new Date().toISOString();
 
-  const pages = [baseUrl, `${new URL(baseUrl).origin}/contact`, `${new URL(baseUrl).origin}/careers`];
-  const fetched = await Promise.allSettled(pages.map((p) => fetchTextSafe(p, 6_500)));
+  let origin: string;
+  try {
+    origin = new URL(baseUrl).origin;
+  } catch {
+    return null;
+  }
+  const pages = [baseUrl, `${origin}/contact`, `${origin}/careers`];
+  const fetched = await Promise.allSettled(pages.map((p) => fetchPublicText(p, 6_500)));
 
   let combinedText = "";
   let careersUrl: string | undefined;
@@ -428,9 +410,9 @@ export async function enrichCompanyDomain(rawUrlOrDomain: string): Promise<Annot
         const email = href.replace(/^mailto:/i, "").split("?")[0].trim();
         if (email.includes("@")) emails.add(email);
       } else if (/linkedin\.com\/company\//i.test(href) && !linkedinUrl) {
-        linkedinUrl = href;
+        linkedinUrl = safeHttpUrl(href) || undefined;
       } else if (/github\.com\//i.test(href) && !githubUrl) {
-        githubUrl = href;
+        githubUrl = safeHttpUrl(href) || undefined;
       } else if (/\/careers|\/jobs/i.test(href) && !careersUrl) {
         try {
           careersUrl = new URL(href, baseUrl).toString();
@@ -457,8 +439,7 @@ export async function enrichCompanyDomain(rawUrlOrDomain: string): Promise<Annot
   if (!combinedText.trim()) return null;
 
   const check = detectAnnotationNeed(titleGuess, combinedText);
-  const modalities: AnnotationModality[] =
-    check.modalities.length > 0 ? check.modalities : ["text_nlp_rlhf"];
+  const modalities: AnnotationModality[] = check.modalities;
   const signals: LeadSignalType[] = ["direct_domain_crawl"];
 
   return {
@@ -475,14 +456,17 @@ export async function enrichCompanyDomain(rawUrlOrDomain: string): Promise<Annot
     modalities,
     signalTypes: signals,
     signalEvidence: [
-      `Direct domain scan on ${domain}: detected ${modalities.join(", ")} needs${
+      `Direct domain scan on ${domain}: ${
+        modalities.length ? `detected ${modalities.join(", ")} signals` : "no clear data-modality signals"
+      }${
         emails.size > 0 ? ` (${emails.size} public email(s) found)` : ""
       }`,
     ],
-    urgencyScore: computeLeadUrgency(signals, nowIso, modalities),
+    urgencyScore: computeLeadUrgency(signals, null, modalities),
     activeRoles: [],
-    publishedAt: nowIso,
-    timestampPrecision: "second",
+    // A crawl has no publication date; firstSeenAt records when we looked.
+    publishedAt: null,
+    timestampPrecision: "unknown",
     firstSeenAt: nowIso,
     pipelineStatus: "new",
   };

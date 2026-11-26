@@ -15,7 +15,7 @@ describe("natural-language freshness", () => {
     ["today", "lt_24h"],
     ["this week", "lt_7d"],
     ["realtime", "lt_1s"],
-    ["last 3 weeks", "all"],
+    ["last 3 weeks", "custom"],
   ];
   for (const [text, expected] of cases) {
     it(`"${text}" -> ${expected}`, () => {

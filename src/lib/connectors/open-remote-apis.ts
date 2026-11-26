@@ -17,7 +17,7 @@ export async function fetchHimalayas(query: string): Promise<JobListing[]> {
     return normalizeRawJob({
       id: `himalayas_${String(j.guid || j.slug || j.title)}`,
       title: String(j.title || ""),
-      company: String(j.companyName || "Unknown"),
+      company: String(j.companyName || ""),
       source: "himalayas",
       sourceLabel: "Himalayas",
       sourceUrl: String(j.guid || "https://himalayas.app/jobs"),
@@ -58,12 +58,12 @@ export async function fetchArbeitnow(query: string): Promise<JobListing[]> {
       normalizeRawJob({
         id: `arbeitnow_${String(j.slug || j.url)}`,
         title: String(j.title || ""),
-        company: String(j.company_name || "Unknown"),
+        company: String(j.company_name || ""),
         source: "arbeitnow",
         sourceLabel: "Arbeitnow",
         sourceUrl: String(j.url || "https://www.arbeitnow.com"),
         applyUrl: String(j.url || "https://www.arbeitnow.com"),
-        locationRaw: j.remote ? `Remote • ${String(j.location || "Europe/Global")}` : String(j.location || ""),
+        locationRaw: j.remote ? ["Remote", String(j.location || "")].filter(Boolean).join(" • ") : String(j.location || ""),
         explicitWorkplace: j.remote ? "Remote" : null,
         employmentTypeHint: Array.isArray(j.job_types) ? String(j.job_types[0] || "") : "",
         descriptionHtmlOrText: String(j.description || ""),
@@ -96,15 +96,14 @@ export async function fetchRemoteOk(query: string): Promise<JobListing[]> {
       normalizeRawJob({
         id: `remoteok_${String(j.id || j.slug)}`,
         title: String(j.position || ""),
-        company: String(j.company || "Unknown"),
+        company: String(j.company || ""),
         source: "remoteok",
         sourceLabel: "Remote OK",
         sourceUrl: String(j.url || "https://remoteok.com"),
         applyUrl: String(j.apply_url || j.url || "https://remoteok.com"),
-        locationRaw: String(j.location || "Worldwide"),
+        locationRaw: String(j.location || ""),
         explicitWorkplace: "Remote",
-        explicitWorldwide:
-          !j.location || /worldwide|anywhere|remote|global/i.test(String(j.location)),
+        explicitWorldwide: /\b(worldwide|anywhere|global)\b/i.test(String(j.location || "")),
         salaryMin: typeof j.salary_min === "number" && j.salary_min > 0 ? j.salary_min : undefined,
         salaryMax: typeof j.salary_max === "number" && j.salary_max > 0 ? j.salary_max : undefined,
         salaryCurrency: "USD",
@@ -127,14 +126,14 @@ export async function fetchJobicy(query: string): Promise<JobListing[]> {
     normalizeRawJob({
       id: `jobicy_${String(j.id || j.url)}`,
       title: String(j.jobTitle || ""),
-      company: String(j.companyName || "Unknown"),
+      company: String(j.companyName || ""),
       source: "jobicy",
       sourceLabel: "Jobicy",
       sourceUrl: String(j.url || "https://jobicy.com"),
       applyUrl: String(j.url || "https://jobicy.com"),
-      locationRaw: String(j.jobGeo || "Anywhere"),
+      locationRaw: String(j.jobGeo || ""),
       explicitWorkplace: "Remote",
-      explicitWorldwide: /anywhere|worldwide|global/i.test(String(j.jobGeo || "Anywhere")),
+      explicitWorldwide: /\b(anywhere|worldwide|global)\b/i.test(String(j.jobGeo || "")),
       employmentTypeHint: Array.isArray(j.jobType) ? String(j.jobType[0] || "") : String(j.jobType || ""),
       salaryMin: Number(j.annualSalaryMin) || undefined,
       salaryMax: Number(j.annualSalaryMax) || undefined,
@@ -159,14 +158,14 @@ export async function fetchRemotive(query: string): Promise<JobListing[]> {
     normalizeRawJob({
       id: `remotive_${String(j.id)}`,
       title: String(j.title || ""),
-      company: String(j.company_name || "Unknown"),
+      company: String(j.company_name || ""),
       source: "remotive",
       sourceLabel: "Remotive",
       sourceUrl: String(j.url || "https://remotive.com"),
       applyUrl: String(j.url || "https://remotive.com"),
-      locationRaw: String(j.candidate_required_location || "Worldwide"),
+      locationRaw: String(j.candidate_required_location || ""),
       explicitWorkplace: "Remote",
-      explicitWorldwide: /worldwide|anywhere/i.test(String(j.candidate_required_location || "")),
+      explicitWorldwide: /\b(worldwide|anywhere)\b/i.test(String(j.candidate_required_location || "")),
       employmentTypeHint: String(j.job_type || ""),
       salaryRaw: String(j.salary || ""),
       descriptionHtmlOrText: String(j.description || ""),
@@ -198,7 +197,7 @@ export async function fetchWeWorkRemotely(query: string): Promise<JobListing[]> 
       .map((it: Record<string, unknown>) => {
         const rawTitle = String(it.title || "");
         const colonIdx = rawTitle.indexOf(":");
-        const company = colonIdx > 0 ? rawTitle.slice(0, colonIdx).trim() : "Remote Employer";
+        const company = colonIdx > 0 ? rawTitle.slice(0, colonIdx).trim() : "";
         const title = colonIdx > 0 ? rawTitle.slice(colonIdx + 1).trim() : rawTitle;
         return normalizeRawJob({
           id: `wwr_${String(it.guid || it.link || title)}`,
@@ -208,9 +207,9 @@ export async function fetchWeWorkRemotely(query: string): Promise<JobListing[]> 
           sourceLabel: "We Work Remotely",
           sourceUrl: String(it.link || "https://weworkremotely.com"),
           applyUrl: String(it.link || "https://weworkremotely.com"),
-          locationRaw: String(it.region || "Anywhere in the World"),
+          locationRaw: String(it.region || ""),
           explicitWorkplace: "Remote",
-          explicitWorldwide: /anywhere|worldwide/i.test(String(it.region || "Anywhere")),
+          explicitWorldwide: /\b(anywhere|worldwide)\b/i.test(String(it.region || "")),
           descriptionHtmlOrText: String(it.description || ""),
           publishedRaw: (it.pubDate as string) ?? null,
           verificationTier: "official_board",
