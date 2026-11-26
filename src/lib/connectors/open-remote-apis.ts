@@ -4,8 +4,8 @@ import { fetchJsonSafe, fetchTextSafe } from "@/lib/connectors/http-utils";
 import { normalizeRawJob } from "@/lib/normalizer";
 
 export async function fetchHimalayas(query: string): Promise<JobListing[]> {
-  const q = encodeURIComponent(query || "analyst");
-  const url = `https://himalayas.app/jobs/api/search?q=${q}&worldwide=true`;
+  const q = query.trim();
+  const url = `https://himalayas.app/jobs/api/search?worldwide=true${q ? `&q=${encodeURIComponent(q)}` : ""}`;
   const res = await fetchJsonSafe<{ jobs?: Array<Record<string, unknown>> }>(url, 9_000);
   if (!res.ok || !res.data?.jobs) return [];
 

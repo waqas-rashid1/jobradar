@@ -25,7 +25,7 @@ function sseEvent(event: string, payload: unknown): string {
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const query = (searchParams.get("query") || "business analyst").trim().slice(0, MAX_QUERY_CHARS);
+  const query = (searchParams.get("query") || "").trim().slice(0, MAX_QUERY_CHARS);
   const intervalMs = Math.min(10_000, Math.max(900, Number(searchParams.get("intervalMs")) || 2000));
   const maxStreamMs = 240_000;
   // "remote" is a workplace requirement, not a word that must appear in the listing text.

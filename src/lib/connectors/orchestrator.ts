@@ -21,6 +21,7 @@ import {
   fetchRemotive,
   fetchWeWorkRemotely,
 } from "@/lib/connectors/open-remote-apis";
+import { fetchAquentJobs, fetchPowerToFly } from "@/lib/connectors/public-board-feeds";
 import { deduplicateJobs } from "@/lib/dedup";
 import { jobSearchFields, matchesSearch, parseSearchQuery } from "@/lib/search";
 
@@ -44,8 +45,6 @@ const TIER2_PLAYWRIGHT_IDS = new Set<PlatformId>([
   "careerbuilder",
   "jobright",
   "idealist",
-  "powertofly",
-  "aquent",
   "theladders",
 ]);
 
@@ -75,23 +74,9 @@ async function runSingleCloudConnector(
         ),
       };
     case "powertofly":
-      return {
-        jobs: await fetchBestEffortHtmlBoard(
-          "powertofly",
-          "PowerToFly",
-          `https://powertofly.com/jobs?keywords=${encodeURIComponent(query)}`,
-          query
-        ),
-      };
+      return { jobs: await fetchPowerToFly(query), message: "Public jobs API" };
     case "aquent":
-      return {
-        jobs: await fetchBestEffortHtmlBoard(
-          "aquent",
-          "Aquent",
-          "https://aquent.com/find-work/",
-          query
-        ),
-      };
+      return { jobs: await fetchAquentJobs(query), message: "Public jobs RSS" };
     case "theladders":
       return {
         jobs: await fetchBestEffortHtmlBoard(
@@ -173,8 +158,6 @@ export async function runUnifiedScrape(
     (p) =>
       !TIER2_PLAYWRIGHT_IDS.has(p) ||
       p === "idealist" ||
-      p === "powertofly" ||
-      p === "aquent" ||
       p === "theladders"
   );
 

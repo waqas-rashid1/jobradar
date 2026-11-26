@@ -8,7 +8,7 @@ JobsRadar scans public job boards in real time, keeps only listings a Pakistan-b
 
 ## What it does
 
-- A normal scrape queries Greenhouse, Lever, Ashby, Himalayas, RemoteOK, Arbeitnow, Jobicy, Dice, Flexa, DiversityJobs, LinkedIn guest search, Wellfound, and We Work Remotely. The connector catalog also includes Workable, SmartRecruiters, Remotive, and the browser-only boards below.
+- A normal scrape queries Greenhouse, Lever, Ashby, Himalayas, RemoteOK, Arbeitnow, Jobicy, Dice, Flexa, DiversityJobs, LinkedIn guest search, Wellfound, We Work Remotely, PowerToFly’s public jobs API, and Aquent’s public jobs RSS. The connector catalog also includes Workable, SmartRecruiters, Remotive, and the browser-only boards below.
 - Filters by posted time, from under 1 second up to a custom range. "Posted" is the employer's timestamp, not the moment the scraper first saw the job.
 - Classifies location eligibility: worldwide, Pakistan-listed, APAC-friendly, country-restricted, or unclear. A bare "Remote" is left unclear.
 - Reads salaries only when the posting states them. Missing currency stays blank.
@@ -36,7 +36,7 @@ Open http://localhost:3000.
 | `npm run build` / `npm start` | Production build and server |
 | `npm test` | Unit tests |
 | `npm run typecheck` | TypeScript check |
-| `npm run worker -- --query "business analyst remote"` | Local Playwright scrape of boards the cloud cannot reach |
+| `npm run worker -- --sync http://localhost:3000` | Local Playwright scrape of boards the cloud cannot reach. Add `--query "your role"` to narrow it. |
 
 ## Environment
 

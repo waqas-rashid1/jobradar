@@ -326,7 +326,7 @@ export function SettingsAndBridgeModal({
                     : "Running on Localhost: toggle 'Local Playwright' directly on the search bar OR run the standalone CLI worker to push jobs:"}
                 </p>
                 <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-[#070a11] p-3 text-[11px] text-emerald-300">
-                  {`npx playwright install chromium\n${isVercelEnv ? "INGEST_SECRET=<your secret> " : ""}npm run worker -- --query "business analyst remote" --sync ${originUrl || "<app url>"}`}
+                  {`npx playwright install chromium\n${isVercelEnv ? "INGEST_SECRET=<your secret> " : ""}npm run worker -- --sync ${originUrl || "<app url>"}\n# add --query "your role" to narrow; omit it to pull every role`}
                 </pre>
               </div>
             </div>

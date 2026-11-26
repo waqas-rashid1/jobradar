@@ -66,6 +66,8 @@ const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "linkedin",
   "wellfound",
   "weworkremotely",
+  "powertofly",
+  "aquent",
 ];
 
 // These boards reject server requests, so they only work through a real local browser.
@@ -81,8 +83,6 @@ const TIER2_PLAYWRIGHT_PLATFORMS: PlatformId[] = [
   "careerbuilder",
   "jobright",
   "idealist",
-  "powertofly",
-  "aquent",
   "theladders",
 ];
 
@@ -112,13 +112,12 @@ export function GlobalPulseApp() {
   const [leads, setLeads] = useState<AnnotationLead[]>([]);
   const [filters, setFilters] = useState<JobFilterState>({
     ...DEFAULT_JOB_FILTERS,
-    search: "business analyst",
     onlyPakistanFriendly: true,
     workplaceTypes: ["remote"],
   });
-  const [scrapeQuery, setScrapeQuery] = useState("business analyst");
-  // The query that was actually submitted. The live stream follows this (not every keystroke).
-  const [activeQuery, setActiveQuery] = useState("business analyst");
+  const [scrapeQuery, setScrapeQuery] = useState("");
+  // The query that was actually submitted. Empty means every role. The live stream follows this.
+  const [activeQuery, setActiveQuery] = useState("");
   const [customUrlsInput, setCustomUrlsInput] = useState("");
   const [naturalPrompt, setNaturalPrompt] = useState("");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
@@ -233,7 +232,7 @@ export function GlobalPulseApp() {
     async (overrideQuery?: string, applySearch: boolean = true) => {
       setScraping(true);
       const q = (overrideQuery ?? scrapeQuery).trim();
-      setActiveQuery(q || "business analyst");
+      setActiveQuery(q);
       if (applySearch) {
         // The list must show what was searched, not every job ever scraped.
         setFilters((prev) => ({
@@ -273,7 +272,7 @@ export function GlobalPulseApp() {
           const total = data.connectorDiagnostics?.length || 0;
           const okCount = data.connectorDiagnostics?.filter((d: { ok: boolean }) => d.ok).length || 0;
           setStatusBanner(
-            `"${q}": ${data.jobs.length} matching listings from ${okCount} of ${total} sources`
+            `${q || "All roles"}: ${data.jobs.length} matching listings from ${okCount} of ${total} sources`
           );
         }
         if (Array.isArray(data.connectorDiagnostics)) {
@@ -318,14 +317,14 @@ export function GlobalPulseApp() {
         if (Array.isArray(srvJobsRes.jobs) && srvJobsRes.jobs.length > 0) {
           mergeIncomingJobs(srvJobsRes.jobs);
         } else if (localJobs.length === 0) {
-          await runLiveScrape("business analyst");
+          await runLiveScrape("");
         }
         if (Array.isArray(srvLeadsRes.leads) && srvLeadsRes.leads.length > 0) {
           mergeIncomingLeads(srvLeadsRes.leads);
         }
       } catch {
         if (!cancelled && localJobs.length === 0) {
-          await runLiveScrape("business analyst");
+          await runLiveScrape("");
         }
       }
     })();
@@ -344,9 +343,7 @@ export function GlobalPulseApp() {
       return;
     }
 
-    const url = `/api/stream/live?query=${encodeURIComponent(
-      activeQuery || "business analyst"
-    )}&intervalMs=2200`;
+    const url = `/api/stream/live?query=${encodeURIComponent(activeQuery)}&intervalMs=2200`;
     const es = new EventSource(url);
     eventSourceRef.current = es;
 
@@ -604,7 +601,7 @@ export function GlobalPulseApp() {
                     <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                     <input
                       type="text"
-                      placeholder="Scrape query (e.g. business analyst, AI trainer, SQL)"
+                      placeholder="Any role, or leave empty for every job"
                       value={scrapeQuery}
                       maxLength={200}
                       onChange={(e) => {

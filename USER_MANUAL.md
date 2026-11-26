@@ -19,8 +19,8 @@ The top bar has two tabs.
 
 ### Search
 
-1. Type a role in **Scrape query** (for example `business analyst`) and press Enter, or click **Scrape 20+ Sources**.
-2. The app asks the cloud sources for that query and adds the matches to the list.
+1. Leave **Scrape query** empty and click **Scrape 20+ Sources** to pull every role the connected boards return. Type a title only when you want to narrow it (for example `nurse`, `accountant`, or `data analyst`), then press Enter.
+2. The app asks the cloud sources for that query and adds the matches to the list. An empty query is every role, not one default title.
 3. The second box, **Instant client filter**, narrows what is already loaded. It does not start a new scrape. Clearing the scrape box also clears this filter.
 
 A search matches whole words. `analyst` matches "Business Analyst". Several words must all appear (`data analyst` requires both).
@@ -148,7 +148,7 @@ On your own computer, with the repo installed:
 
 ```bash
 npx playwright install chromium
-npm run worker -- --query "business analyst remote" --sync http://localhost:3000
+npm run worker -- --sync http://localhost:3000
 ```
 
 Useful flags:

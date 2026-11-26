@@ -42,10 +42,12 @@ export const PLAYWRIGHT_TARGETS: Record<string, PlaywrightTargetConfig> = {
   glassdoor: {
     id: "glassdoor",
     label: "Glassdoor",
-    buildUrl: (q) =>
-      `https://www.glassdoor.com/Job/remote-${encodeURIComponent(
-        q.toLowerCase().replace(/\s+/g, "-")
-      )}-jobs-SRCH_IL.0,6_IS11047.htm?fromAge=1`,
+    buildUrl: (q) => {
+      const slug = q.trim().toLowerCase().replace(/\s+/g, "-");
+      return slug
+        ? `https://www.glassdoor.com/Job/remote-${encodeURIComponent(slug)}-jobs-SRCH_IL.0,6_IS11047.htm?fromAge=1`
+        : "https://www.glassdoor.com/Job/remote-jobs-SRCH_IL.0,6_IS11047.htm?fromAge=1";
+    },
     cardSelector: "[data-test='jobListing'], li.JobsList_jobListItem__wjTHv",
     titleSelector: "[data-test='job-title'], a[data-test='job-link']",
     companySelector: "[data-test='employer-name'], .EmployerProfile_compactEmployerName__LE242",
@@ -258,7 +260,7 @@ export async function runPlaywrightForPlatforms(
         continue;
       }
       const page = await context.newPage();
-      const targetUrl = cfg.buildUrl(query || "business analyst");
+      const targetUrl = cfg.buildUrl(query.trim());
       try {
         await page.goto(targetUrl, {
           waitUntil: "domcontentloaded",

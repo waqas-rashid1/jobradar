@@ -109,9 +109,11 @@ export async function fetchHiringCafe(query: string): Promise<JobListing[]> {
 }
 
 export async function fetchLinkedInGuest(query: string): Promise<JobListing[]> {
-  const kw = encodeURIComponent(query || "Business Analyst");
-  // f_WT=2 filters Remote on LinkedIn; sortBy=DD returns newest first
-  const url = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${kw}&location=Worldwide&f_WT=2&sortBy=DD&start=0`;
+  const kw = query.trim();
+  // f_WT=2 filters Remote on LinkedIn; sortBy=DD returns newest first. No keyword means every role.
+  const url = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?${
+    kw ? `keywords=${encodeURIComponent(kw)}&` : ""
+  }location=Worldwide&f_WT=2&sortBy=DD&start=0`;
   let res = await fetchTextSafe(url, 8_000);
   if (!res.ok && (res.status === 429 || res.status === 0 || res.status >= 500)) {
     // The guest endpoint rate-limits bursts; one short retry recovers most runs.
@@ -154,8 +156,8 @@ export async function fetchLinkedInGuest(query: string): Promise<JobListing[]> {
 }
 
 export async function fetchDice(query: string): Promise<JobListing[]> {
-  const q = encodeURIComponent(query || "business analyst");
-  const url = `https://www.dice.com/jobs?q=${q}&filters.workplaceTypes=Remote`;
+  const q = query.trim();
+  const url = `https://www.dice.com/jobs?${q ? `q=${encodeURIComponent(q)}&` : ""}filters.workplaceTypes=Remote`;
   const res = await fetchTextSafe(url, 9_500);
   if (!res.ok || !res.text) return [];
 
@@ -201,8 +203,8 @@ export async function fetchDice(query: string): Promise<JobListing[]> {
 }
 
 export async function fetchSimplyHired(query: string): Promise<JobListing[]> {
-  const q = encodeURIComponent(query || "business analyst");
-  const url = `https://www.simplyhired.com/search?q=${q}&l=Remote`;
+  const q = query.trim();
+  const url = `https://www.simplyhired.com/search?${q ? `q=${encodeURIComponent(q)}&` : ""}l=Remote`;
   const res = await fetchTextSafe(url, 9_500);
   if (!res.ok || !res.text) return [];
 
@@ -442,10 +444,12 @@ interface WellfoundListing {
 }
 
 export async function fetchWellfoundCloud(query: string): Promise<JobListing[]> {
-  const slug = encodeURIComponent(
-    (query || "business-analyst").toLowerCase().replace(/[^a-z0-9]+/g, "-")
-  );
-  const url = `https://wellfound.com/role/r/${slug}`;
+  const slug = query
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const url = slug ? `https://wellfound.com/role/r/${encodeURIComponent(slug)}` : "https://wellfound.com/jobs";
   const res = await fetchTextSafe(url, 9_500);
   if (!res.ok || !res.text) return [];
 
@@ -500,7 +504,7 @@ export async function fetchWellfoundCloud(query: string): Promise<JobListing[]> 
 }
 
 export async function fetchBestEffortHtmlBoard(
-  source: "theladders" | "idealist" | "powertofly" | "aquent",
+  source: "theladders" | "idealist",
   sourceLabel: string,
   url: string,
   query: string

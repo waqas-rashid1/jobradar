@@ -9,7 +9,7 @@ import type { PlatformId } from "@/types";
 export const maxDuration = 60;
 
 const ScrapeBodySchema = z.object({
-  query: z.string().trim().max(MAX_QUERY_CHARS).default("business analyst"),
+  query: z.string().trim().max(MAX_QUERY_CHARS).default(""),
   platforms: z
     .array(z.string().max(40))
     .max(60)
@@ -26,6 +26,9 @@ const ScrapeBodySchema = z.object({
       "diversityjobs",
       "linkedin",
       "wellfound",
+      "weworkremotely",
+      "powertofly",
+      "aquent",
     ]),
   customUrls: z
     .array(

@@ -16,18 +16,18 @@ function parseArgs(argv: string[]) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const query = args.query || "business analyst remote";
+  const query = args.query || "";
   const syncUrl = args.sync || "http://localhost:3000";
   const secret = args.secret || process.env.INGEST_SECRET || "";
   const platforms = (
     args.platforms ||
-    "hiring_cafe,simplyhired,aapc,workforgood,indeed,ziprecruiter,glassdoor,monster,careerbuilder,jobright,idealist,powertofly,aquent,theladders"
+    "hiring_cafe,simplyhired,aapc,workforgood,indeed,ziprecruiter,glassdoor,monster,careerbuilder,jobright,idealist,theladders"
   )
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean) as PlatformId[];
 
-  console.log(`[JobsRadar Worker] Scraping ${platforms.length} Tier-2 boards for "${query}"...`);
+  console.log(`[JobsRadar Worker] Scraping ${platforms.length} Tier-2 boards for "${query || "all roles"}"...`);
   const res = await runPlaywrightForPlatforms(platforms, query, {
     headless: args.headed !== "true",
   });
