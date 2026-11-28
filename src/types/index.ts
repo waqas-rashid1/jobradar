@@ -91,7 +91,11 @@ export type PlatformId =
   | "remoteok"
   | "jobicy"
   | "remotive"
-  | "weworkremotely";
+  | "weworkremotely"
+  | "workingnomads"
+  | "adzuna"
+  | "usajobs"
+  | "jooble";
 
 export interface JobListing {
   id: string;

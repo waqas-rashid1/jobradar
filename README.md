@@ -8,7 +8,7 @@ JobsRadar scans public job boards in real time, keeps only listings a Pakistan-b
 
 ## What it does
 
-- A normal scrape queries Greenhouse, Lever, Ashby, Himalayas, RemoteOK, Arbeitnow, Jobicy, Dice, Flexa, DiversityJobs, LinkedIn guest search, Wellfound, We Work Remotely, PowerToFly’s public jobs API, and Aquent’s public jobs RSS. The connector catalog also includes Workable, SmartRecruiters, Remotive, and the browser-only boards below.
+- A normal scrape queries Greenhouse, Lever, Ashby, Himalayas, RemoteOK, Arbeitnow, Jobicy, Dice, Flexa, DiversityJobs, LinkedIn guest search, Wellfound, We Work Remotely, PowerToFly’s public jobs API, Aquent’s public jobs RSS, and Working Nomads’ public feed. Adzuna, USAJobs, and Jooble join every scrape once you add their free keys (see Environment). The connector catalog also includes Workable, SmartRecruiters, Remotive, and the browser-only boards below.
 - Filters by posted time, from under 1 second up to a custom range. "Posted" is the employer's timestamp, not the moment the scraper first saw the job.
 - Classifies location eligibility: worldwide, Pakistan-listed, APAC-friendly, country-restricted, or unclear. A bare "Remote" is left unclear.
 - Reads salaries only when the posting states them. Missing currency stays blank.
@@ -48,6 +48,9 @@ Nothing is required to run. The hosted app already has a Neon Postgres database.
 | `DATABASE_URL` | `postgres://` or `postgresql://` uses Neon. `libsql://` uses Turso (`TURSO_AUTH_TOKEN`). If unset, local runs use `data/globalpulse.db` and the hosted app falls back to memory. |
 | `INGEST_SECRET` | Required on Vercel before the Playwright worker can push jobs to `/api/ingest`. Pass the same value as `--secret` or as the env var when you run the worker. |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Optional server-side LLM keys. Browser keys are stored only in that browser. |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY` | Optional. Free key from [developer.adzuna.com](https://developer.adzuna.com/). Adds Adzuna to every scrape. `ADZUNA_COUNTRY` is a two-letter market code (default `us`). |
+| `USAJOBS_API_KEY`, `USAJOBS_EMAIL` | Optional. Free key from [developer.usajobs.gov](https://developer.usajobs.gov/). Adds US federal jobs. The email is the one you registered with. |
+| `JOOBLE_API_KEY` | Optional. Free key from [jooble.org/api/about](https://jooble.org/api/about). Adds Jooble to every scrape. |
 | `OLLAMA_BASE_URL` | Local Ollama. Ignored for arbitrary client URLs; only loopback is accepted, and only off Vercel. |
 
 Jobs older than 45 days are deleted when a server process starts. Lead status, notes, and drafts are kept when the same company is discovered again.

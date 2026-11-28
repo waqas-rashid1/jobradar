@@ -29,6 +29,7 @@ const ScrapeBodySchema = z.object({
       "weworkremotely",
       "powertofly",
       "aquent",
+      "workingnomads",
     ]),
   customUrls: z
     .array(

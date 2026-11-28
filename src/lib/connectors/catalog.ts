@@ -287,6 +287,42 @@ export const CONNECTOR_CATALOG: ConnectorStatusInfo[] = [
     url: "https://weworkremotely.com/remote-jobs.rss",
     notes: "Free public RSS feed with RFC2822 timestamps & global categories.",
   },
+  {
+    id: "workingnomads",
+    name: "Working Nomads",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://www.workingnomads.com/api/exposed_jobs/",
+    notes: "Free public JSON feed of remote jobs with exact timestamps and tags.",
+  },
+  {
+    id: "adzuna",
+    name: "Adzuna",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://developer.adzuna.com/",
+    notes: "Official job-search API. Runs once ADZUNA_APP_ID and ADZUNA_APP_KEY are set (free key). ADZUNA_COUNTRY picks the market, default us.",
+  },
+  {
+    id: "usajobs",
+    name: "USAJobs",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://developer.usajobs.gov/",
+    notes: "Official US federal jobs API. Runs once USAJOBS_API_KEY and USAJOBS_EMAIL are set (free key).",
+  },
+  {
+    id: "jooble",
+    name: "Jooble",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://jooble.org/api/about",
+    notes: "Official job-search API. Runs once JOOBLE_API_KEY is set (free key).",
+  },
 ];
 
 export const CONNECTOR_MAP = new Map<PlatformId, ConnectorStatusInfo>(

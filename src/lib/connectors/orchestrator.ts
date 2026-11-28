@@ -22,6 +22,13 @@ import {
   fetchWeWorkRemotely,
 } from "@/lib/connectors/open-remote-apis";
 import { fetchAquentJobs, fetchPowerToFly } from "@/lib/connectors/public-board-feeds";
+import {
+  configuredKeyedSources,
+  fetchAdzuna,
+  fetchJooble,
+  fetchUsaJobs,
+  fetchWorkingNomads,
+} from "@/lib/connectors/free-job-apis";
 import { deduplicateJobs } from "@/lib/dedup";
 import { jobSearchFields, matchesSearch, parseSearchQuery } from "@/lib/search";
 
@@ -98,6 +105,18 @@ async function runSingleCloudConnector(
       return { jobs: await fetchRemotive(query) };
     case "weworkremotely":
       return { jobs: await fetchWeWorkRemotely(query) };
+    case "workingnomads":
+      return { jobs: await fetchWorkingNomads() };
+    case "adzuna":
+    case "usajobs":
+    case "jooble": {
+      const fetchers = { adzuna: fetchAdzuna, usajobs: fetchUsaJobs, jooble: fetchJooble };
+      const jobs = await fetchers[source](query);
+      return {
+        jobs,
+        message: jobs.length > 0 ? "Official API" : "Official API returned nothing. Check the key, its quota, and the search.",
+      };
+    }
     case "greenhouse":
     case "lever":
     case "ashby":
@@ -151,7 +170,8 @@ export async function runUnifiedScrape(
 ): Promise<ScrapeRunResult> {
   const startedAt = Date.now();
   const customUrls = params.customUrls ?? [];
-  const uniquePlatforms = Array.from(new Set(params.platforms));
+  // Keyed APIs (Adzuna, USAJobs, Jooble) join every run once their keys exist.
+  const uniquePlatforms = Array.from(new Set([...params.platforms, ...configuredKeyedSources()]));
   const parsedQuery = parseSearchQuery(params.query);
 
   const cloudPlatforms = uniquePlatforms.filter(

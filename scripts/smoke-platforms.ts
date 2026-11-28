@@ -18,6 +18,7 @@ const PLATFORMS: PlatformId[] = [
   "weworkremotely",
   "powertofly",
   "aquent",
+  "workingnomads",
 ];
 
 async function main() {

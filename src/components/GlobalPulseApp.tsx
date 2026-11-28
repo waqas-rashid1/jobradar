@@ -68,6 +68,7 @@ const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "weworkremotely",
   "powertofly",
   "aquent",
+  "workingnomads",
 ];
 
 // These boards reject server requests, so they only work through a real local browser.
