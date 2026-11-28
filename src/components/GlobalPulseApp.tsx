@@ -199,6 +199,34 @@ export function GlobalPulseApp() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
+
+    // The browser extension runs scans in other tabs and posts each batch into this one.
+    // Only messages this page sends to itself (same window, same origin) are accepted.
+    if (params.get("clip") === "ext") {
+      const onExtensionMessage = (ev: MessageEvent) => {
+        if (ev.source !== window || ev.origin !== window.location.origin) return;
+        const clip = parseClipMessage(ev.data);
+        if (!clip) return;
+        mergeIncomingJobs(clip.jobs);
+        const captured = clip.jobs.map((j) => j.source);
+        setFilters((prev) => ({
+          ...prev,
+          search: "",
+          freshness: "all",
+          timestampMode: "either",
+          // The person chose these pages, so show what was captured instead of hiding unclear
+          // locations. Captured cards carry no posted date and would sort below older jobs, so the
+          // list narrows to the sources of this run (Reset brings everything back).
+          onlyPakistanFriendly: false,
+          workplaceTypes: [],
+          sources: Array.from(new Set([...prev.sources, ...captured])),
+        }));
+        setStatusBanner(`Extension captured ${clip.jobs.length} jobs from ${clip.host} (saved in this browser)`);
+      };
+      window.addEventListener("message", onExtensionMessage);
+      return () => window.removeEventListener("message", onExtensionMessage);
+    }
+
     const opener = window.opener as Window | null;
     if (params.get("clip") !== "1" || !opener) return;
 
@@ -209,7 +237,16 @@ export function GlobalPulseApp() {
       if (!clip) return;
       received = true;
       mergeIncomingJobs(clip.jobs);
-      setFilters((prev) => ({ ...prev, search: "", freshness: "all" }));
+      const captured = clip.jobs.map((j) => j.source);
+      setFilters((prev) => ({
+        ...prev,
+        search: "",
+        freshness: "all",
+        timestampMode: "either",
+        onlyPakistanFriendly: false,
+        workplaceTypes: [],
+        sources: Array.from(new Set([...prev.sources, ...captured])),
+      }));
       setStatusBanner(`Captured ${clip.jobs.length} jobs from ${clip.host} (saved in this browser)`);
       opener.postMessage({ type: CLIP_ACK, count: clip.jobs.length }, ev.origin);
     };

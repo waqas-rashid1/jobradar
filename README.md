@@ -16,7 +16,7 @@ JobsRadar scans public job boards in real time, keeps only listings a Pakistan-b
 - Discovers annotation and labeling leads from hiring posts, Hacker News jobs, verified Hugging Face organizations, GitHub orgs, and YC companies.
 - Switches between a built-in zero-key parser and optional Groq, Gemini, OpenRouter, or local Ollama.
 
-Boards that block datacenter IPs (Indeed, Glassdoor, ZipRecruiter, Hiring Cafe, SimplyHired, AAPC, and others) run only through the local Playwright worker or the browser bookmarklet. See the [user manual](USER_MANUAL.md#boards-that-need-your-browser).
+Boards that block datacenter IPs (Indeed, Glassdoor, ZipRecruiter, Hiring Cafe, SimplyHired, AAPC, and others) run through the **JobsRadar Collector** browser extension (`extension/`, load it unpacked), the local Playwright worker, or the browser bookmarklet. The extension opens each board in your own browser and reads the job cards. If a board shows a human check, you complete it and the run continues; nothing here solves or bypasses checks. See the [user manual](USER_MANUAL.md#boards-that-need-your-browser).
 
 ## Run locally
 
@@ -36,6 +36,7 @@ Open http://localhost:3000.
 | `npm run build` / `npm start` | Production build and server |
 | `npm test` | Unit tests |
 | `npm run typecheck` | TypeScript check |
+| `npm run build:extension` | Regenerates `extension/reader.js` and `extension/boards.js` after changing the card reader or board list |
 | `npm run worker -- --sync http://localhost:3000` | Local Playwright scrape of boards the cloud cannot reach. Add `--query "your role"` to narrow it. |
 
 ## Environment

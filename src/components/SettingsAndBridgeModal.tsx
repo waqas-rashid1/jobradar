@@ -316,6 +316,16 @@ export function SettingsAndBridgeModal({
                 </div>
               </div>
 
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+                <h3 className="text-sm font-semibold text-emerald-200">JobsRadar Collector extension (all boards, one click)</h3>
+                <p className="mt-1 text-slate-300">
+                  Open <code>chrome://extensions</code>, turn on Developer mode, click Load unpacked, and choose the{" "}
+                  <code>extension</code> folder of this project. Click its icon, press Collect jobs, and it visits each
+                  board in your browser and sends the cards here. If a board shows a human check, complete it and the
+                  run continues.
+                </p>
+              </div>
+
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                   <Terminal className="h-4 w-4 text-emerald-400" /> Local Playwright Stealth Companion CLI

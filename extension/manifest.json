@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "JobsRadar Collector",
+  "version": "1.0.0",
+  "description": "Opens job-board searches in your own browser, reads the job cards, and sends them to JobsRadar. You solve any check yourself.",
+  "permissions": ["tabs", "scripting", "storage"],
+  "host_permissions": [
+    "*://*.indeed.com/*",
+    "*://*.ziprecruiter.com/*",
+    "*://*.glassdoor.com/*",
+    "*://*.monster.com/*",
+    "*://*.careerbuilder.com/*",
+    "*://*.simplyhired.com/*",
+    "*://*.jobright.ai/*",
+    "*://*.hiring.cafe/*",
+    "*://*.idealist.org/*",
+    "*://*.theladders.com/*",
+    "*://*.workforgood.org/*",
+    "*://*.aapc.com/*",
+    "*://*.turing.com/*",
+    "https://globalpulse-scout.vercel.app/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "JobsRadar Collector" }
+}

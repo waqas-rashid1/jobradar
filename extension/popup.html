@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>JobsRadar Collector</title>
+    <style>
+      body { width: 360px; margin: 0; padding: 14px; font: 13px/1.4 system-ui, sans-serif; background: #0b101b; color: #e2e8f0; }
+      h1 { margin: 0 0 2px; font-size: 15px; color: #67e8f9; }
+      p.hint { margin: 0 0 10px; color: #94a3b8; font-size: 11px; }
+      label.field { display: block; margin: 8px 0 3px; font-size: 11px; color: #94a3b8; }
+      input[type="text"], textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #334155; border-radius: 6px; background: #020617; color: #e2e8f0; font: inherit; }
+      textarea { height: 48px; resize: vertical; }
+      .boards { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; margin-top: 4px; max-height: 120px; overflow: auto; }
+      .boards label { font-size: 12px; }
+      .row { display: flex; gap: 8px; margin-top: 12px; }
+      button { flex: 1; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; }
+      #start { background: #22d3ee; color: #020617; }
+      #stop { background: #334155; color: #e2e8f0; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      #message { margin-top: 10px; font-weight: 600; }
+      ul { margin: 6px 0 0; padding: 0; list-style: none; }
+      li { padding: 4px 0; border-top: 1px solid #1e293b; font-size: 12px; }
+      li .note { display: block; color: #94a3b8; font-size: 11px; }
+      .done { color: #34d399; } .needs-you { color: #fbbf24; } .error, .empty { color: #f87171; }
+    </style>
+  </head>
+  <body>
+    <h1>JobsRadar Collector</h1>
+    <p class="hint">Opens each board in this browser, reads the job cards, and sends them to JobsRadar. If a page shows a check, you complete it and the run continues.</p>
+
+    <label class="field" for="query">Role (leave empty for every job)</label>
+    <input id="query" type="text" placeholder="e.g. nurse, accountant, data analyst" />
+
+    <label class="field" for="appUrl">JobsRadar address</label>
+    <input id="appUrl" type="text" />
+
+    <label class="field">Boards</label>
+    <div id="boards" class="boards"></div>
+
+    <label class="field" for="extra">Extra pages (one address per line, optional)</label>
+    <textarea id="extra" placeholder="https://company.com/careers"></textarea>
+
+    <div class="row">
+      <button id="start">Collect jobs</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+    <div id="message"></div>
+    <ul id="progress"></ul>
+    <script src="boards.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

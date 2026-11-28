@@ -133,6 +133,27 @@ Each lead shows an urgency score, the signal (why it was picked), and modalities
 
 Some sites return nothing to a cloud server. They are labeled **Local Playwright / Clip** in **Playwright & Clip → 20+ Connectors Matrix**. The matrix shows the last run for this session: how many matching jobs came back, or that the source was empty, blocked, or not run yet.
 
+### Browser extension (collects every board for you)
+
+The **JobsRadar Collector** extension visits the boards one after another in your own browser, reads the job cards on each page, and sends them to JobsRadar. You press one button instead of opening each site.
+
+Install it once (Chrome, Edge, Brave):
+
+1. Download or clone this repository.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `extension` folder.
+
+Use it:
+
+1. Click the JobsRadar Collector icon.
+2. Type a role, or leave it empty for every job. Keep **JobsRadar address** as the hosted site, or enter `http://localhost:3000` if you run the app yourself.
+3. Tick the boards you want. Add any other careers page under **Extra pages** (one address per line). The browser asks once for permission to read each new address.
+4. Click **Collect jobs**. A tab opens and moves through the boards. The popup shows how many jobs each one returned.
+
+If a board shows a "verify you are human" page, the extension brings that tab to the front and waits up to 2.5 minutes. Complete the check yourself and the run continues. It does not solve or skip checks. A board that needs a login works when you are already logged in to it in this browser.
+
+When it finishes, the jobs are saved in JobsRadar and the list shows the boards you just collected. Click **Reset** in the sidebar to see everything again. Cards carry no posted date, so the list sorts them by when you collected them.
+
 ### Bookmarklet
 
 1. Open **Playwright & Clip**.

@@ -12,7 +12,8 @@
     "start": "next start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "worker": "tsx worker/cli.ts"
+    "worker": "tsx worker/cli.ts",
+    "build:extension": "tsx scripts/build-extension.ts"
   },
   "keywords": [],
   "author": "",

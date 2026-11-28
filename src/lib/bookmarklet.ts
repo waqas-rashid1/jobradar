@@ -184,11 +184,18 @@ export function extractVisibleJobCards(doc: ClipDocument, pageUrl: string): Clip
  * those sites' CSP and would need an open write endpoint, so it opens this app in a tab and hands
  * the captured cards over with postMessage; the app normalizes and stores them in the browser.
  */
+/**
+ * Source text of the card reader, safe to run on any job site (the bookmark and the browser
+ * extension both inject it). Bundlers add a `__name(...)` helper to keep function names, and that
+ * helper does not exist on the job site, so it is removed here.
+ */
+export function cardReaderSource(): string {
+  return extractVisibleJobCards.toString().replace(/__name\([^;]*\);/g, "");
+}
+
 export function buildBrowserBookmarklet(appOrigin: string): string {
   const origin = appOrigin.replace(/\/$/, "");
-  // Bundlers inject a `__name(...)` helper so function names survive minification.
-  // That helper does not exist on the job site, so strip it before copying the reader over.
-  const reader = extractVisibleJobCards.toString().replace(/__name\([^;]*\);/g, "");
+  const reader = cardReaderSource();
   const script = `
 (function(){
   var extract=${reader};
