@@ -443,13 +443,40 @@ interface WellfoundListing {
   jobType?: string;
 }
 
+/** Wellfound has no all-roles page, so an empty search samples its broadest role pages. */
+const WELLFOUND_BROAD_ROLES = [
+  "software-engineer",
+  "product-manager",
+  "designer",
+  "data-analyst",
+  "marketing-manager",
+  "sales",
+];
+
 export async function fetchWellfoundCloud(query: string): Promise<JobListing[]> {
   const slug = query
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  const url = slug ? `https://wellfound.com/role/r/${encodeURIComponent(slug)}` : "https://wellfound.com/jobs";
+  if (slug) return fetchWellfoundRole(slug);
+
+  const pages = await Promise.allSettled(WELLFOUND_BROAD_ROLES.map((r) => fetchWellfoundRole(r)));
+  const seen = new Set<string>();
+  const merged: JobListing[] = [];
+  for (const page of pages) {
+    if (page.status !== "fulfilled") continue;
+    for (const job of page.value) {
+      if (seen.has(job.id)) continue;
+      seen.add(job.id);
+      merged.push(job);
+    }
+  }
+  return merged.slice(0, 60);
+}
+
+async function fetchWellfoundRole(slug: string): Promise<JobListing[]> {
+  const url = `https://wellfound.com/role/r/${encodeURIComponent(slug)}`;
   const res = await fetchTextSafe(url, 9_500);
   if (!res.ok || !res.text) return [];
 

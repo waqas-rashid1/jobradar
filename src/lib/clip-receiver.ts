@@ -44,6 +44,7 @@ const HOST_TO_PLATFORM: Array<[RegExp, PlatformId, string]> = [
   [/powertofly\./, "powertofly", "PowerToFly"],
   [/aquent\./, "aquent", "Aquent"],
   [/theladders\./, "theladders", "TheLadders"],
+  [/turing\.com/, "direct_website", "Turing"],
 ];
 
 /** Validates a bookmarklet message and normalizes its cards exactly like server-scraped jobs. */
@@ -58,7 +59,7 @@ export function parseClipMessage(data: unknown): { jobs: JobListing[]; host: str
   const jobs = parsed.data.items.map((item) =>
     normalizeRawJob({
       title: item.title,
-      company: item.company || "",
+      company: item.company || (/turing\.com/.test(host) ? "Turing" : ""),
       source,
       sourceLabel: label,
       sourceUrl: item.sourceUrl,

@@ -166,7 +166,12 @@ export function jobsFromAquentRss(xml: string, query: string): JobListing[] {
 
 /** Public RSS linked from aquent.com. About 600 current roles, with a real pubDate. */
 export async function fetchAquentJobs(query: string): Promise<JobListing[]> {
-  const res = await fetchTextSafe(AQUENT_FEED, 16_000, { Accept: "application/rss+xml, application/xml, text/xml, */*" });
+  const headers = { Accept: "application/rss+xml, application/xml, text/xml, */*" };
+  let res = await fetchTextSafe(AQUENT_FEED, 12_000, headers);
+  if (!res.ok || !res.text.includes("<item")) {
+    // One retry covers the occasional dropped connection on this large (about 2.5 MB) feed.
+    res = await fetchTextSafe(AQUENT_FEED, 7_000, headers);
+  }
   if (!res.ok || !res.text.includes("<item")) return [];
   try {
     return jobsFromAquentRss(res.text, query);

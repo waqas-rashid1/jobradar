@@ -298,9 +298,9 @@ export function SettingsAndBridgeModal({
                   <Bookmark className="h-4 w-4" /> 1-Click Browser Bookmarklet (Works on Vercel & Localhost!)
                 </h3>
                 <p className="mt-1 text-slate-300">
-                  Drag this button to your bookmarks bar. On a job search page (LinkedIn, Indeed, Glassdoor,
-                  ZipRecruiter, Jobright.ai, Hiring Cafe, SimplyHired…) click it: it reads the job cards, opens
-                  this app in a tab and hands them over. Captured jobs are saved in this browser.
+                  Drag this button to your bookmarks bar. On a job search page, click it: it reads the job cards
+                  you can see, opens this app in a tab, and hands them over. If you dragged it before, drag it
+                  again so the bookmark picks up the latest reader. Captured jobs are saved in this browser.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <a
