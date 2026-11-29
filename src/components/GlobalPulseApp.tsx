@@ -51,6 +51,7 @@ import { FilterSidebar } from "@/components/FilterSidebar";
 import { JobInspectorDrawer } from "@/components/JobInspectorDrawer";
 import { LeadsWorkspace } from "@/components/LeadsWorkspace";
 import { SettingsAndBridgeModal } from "@/components/SettingsAndBridgeModal";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "greenhouse",
@@ -535,15 +536,15 @@ export function GlobalPulseApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#070a11] text-slate-100">
+    <div className="min-h-screen bg-canvas text-slate-100">
       {/* Top Bar */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-[#070a11]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 border-b border-slate-800/90 bg-canvas/75 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <JobsRadarMark className="h-9 w-9 shrink-0 shadow-lg shadow-cyan-500/20" />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white">JobsRadar</h1>
+                <h1 className="text-base font-bold tracking-tight text-slate-50">JobsRadar</h1>
                 <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                   100% Free • {isVercelEnv ? "Vercel Cloud" : "Localhost"} ({storageKind})
                 </span>
@@ -555,13 +556,13 @@ export function GlobalPulseApp() {
           </div>
 
           {/* Primary Workspace Tabs */}
-          <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-[#0b101b] p-1">
+          <div className="flex items-center gap-1 rounded-2xl border border-slate-800 bg-panel p-1">
             <button
               type="button"
               onClick={() => setActiveTab("jobs")}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                 activeTab === "jobs"
-                  ? "bg-cyan-500 text-slate-950"
+                  ? "bg-cyan-500 text-white"
                   : "text-slate-300 hover:bg-slate-800"
               }`}
             >
@@ -624,6 +625,8 @@ export function GlobalPulseApp() {
             >
               <Terminal className="h-3.5 w-3.5 text-amber-400" /> Playwright & Clip
             </button>
+
+            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -632,7 +635,7 @@ export function GlobalPulseApp() {
         {activeTab === "jobs" ? (
           <div className="space-y-4">
             {/* Search, Natural Language LLM Filter, Direct URLs & Presets */}
-            <div className="rounded-xl border border-slate-800/90 bg-[#0b101b] p-4 shadow-lg">
+            <div className="rounded-2xl border border-slate-800 bg-panel p-5 shadow-lg">
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
                 <div className="flex items-center gap-2 lg:col-span-5">
                   <div className="relative flex-1">
@@ -656,7 +659,7 @@ export function GlobalPulseApp() {
                     type="button"
                     disabled={scraping}
                     onClick={() => runLiveScrape()}
-                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-400 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${scraping ? "animate-spin" : ""}`} />
                     {scraping ? "Scraping..." : "Scrape 20+ Sources"}
@@ -857,7 +860,7 @@ export function GlobalPulseApp() {
                   </div>
                 )}
                 {filteredJobs.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-800 bg-[#0b101b] p-12 text-center">
+                  <div className="rounded-xl border border-dashed border-slate-800 bg-panel p-12 text-center">
                     <p className="text-sm font-medium text-slate-200">
                       {jobs.length === 0
                         ? scraping
@@ -878,34 +881,34 @@ export function GlobalPulseApp() {
                       <article
                         key={job.id}
                         onClick={() => setSelectedJob(job)}
-                        className="group cursor-pointer rounded-xl border border-slate-800/90 bg-[#0b101b] p-4 transition hover:border-cyan-500/50 hover:bg-[#0e1422]"
+                        className="group cursor-pointer rounded-2xl border border-slate-800 bg-panel p-5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-cyan-500/40 hover:bg-panel-hover hover:shadow-lg"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                              <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-300">
+                              <span className="rounded-full bg-cyan-500/15 px-1.5 py-0.5 font-medium text-cyan-300">
                                 {job.sourceLabel}
                               </span>
                               {job.pakistanEligible ? (
-                                <span className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-300">
+                                <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-300">
                                   <CheckCircle2 className="h-3 w-3" /> Global / PK
                                 </span>
                               ) : job.geoEligibility === "country_restricted" ? (
-                                <span className="flex items-center gap-1 rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-300">
+                                <span className="flex items-center gap-1 rounded-full bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-300">
                                   <ShieldAlert className="h-3 w-3" /> Restricted
                                 </span>
                               ) : (
-                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">
+                                <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-amber-300">
                                   Check Geo
                                 </span>
                               )}
                               {job.isAnnotationRelated && (
-                                <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-violet-300">
+                                <span className="rounded-full bg-violet-500/20 px-1.5 py-0.5 text-violet-300">
                                   Annotation/RLHF
                                 </span>
                               )}
                             </div>
-                            <h3 className="mt-1.5 truncate text-sm font-bold text-slate-100 group-hover:text-cyan-300">
+                            <h3 className="mt-2 truncate text-[15px] font-semibold tracking-tight text-slate-50 group-hover:text-cyan-300">
                               {job.title}
                             </h3>
                             <p className="truncate text-xs text-slate-400">
@@ -916,7 +919,7 @@ export function GlobalPulseApp() {
                           <div className="shrink-0 text-right">
                             {job.publishedAt ? (
                               <>
-                                <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
+                                <div className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
                                   Posted {formatPostedAge(job.publishedAt, job.timestampPrecision, nowMs)}
                                 </div>
                                 <div className="mt-0.5 text-[10px] text-slate-500">
@@ -925,7 +928,7 @@ export function GlobalPulseApp() {
                               </>
                             ) : (
                               <>
-                                <div className="rounded bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                                <div className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
                                   Posted date unknown
                                 </div>
                                 <div className="mt-0.5 text-[10px] text-slate-500">
@@ -945,7 +948,7 @@ export function GlobalPulseApp() {
                             {job.skills.slice(0, 5).map((s) => (
                               <span
                                 key={s}
-                                className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300"
+                                className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300"
                               >
                                 {s}
                               </span>
@@ -962,7 +965,7 @@ export function GlobalPulseApp() {
                               target="_blank"
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
-                              className="flex items-center gap-1 rounded bg-cyan-500/15 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500 hover:text-slate-950"
+                              className="flex items-center gap-1 rounded-lg bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500 hover:text-white"
                             >
                               Apply <ExternalLink className="h-3 w-3" />
                             </a>
@@ -972,7 +975,7 @@ export function GlobalPulseApp() {
                     ))}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0b101b]">
+                  <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-panel">
                     <table className="w-full border-collapse text-left text-xs">
                       <thead className="border-b border-slate-800 bg-slate-950 text-[11px] uppercase tracking-wider text-slate-400">
                         <tr>

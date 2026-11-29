@@ -126,7 +126,7 @@ function Section({
           {title}
         </span>
         {badge !== undefined && badge !== 0 && (
-          <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
+          <span className="rounded-full bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
             {badge}
           </span>
         )}
@@ -170,7 +170,7 @@ export function FilterSidebar({
   }, [allJobs]);
 
   return (
-    <aside className="flex h-full w-full flex-col rounded-xl border border-slate-800/80 bg-[#0b101b] p-3.5 lg:w-80 lg:shrink-0">
+    <aside className="flex h-full w-full flex-col rounded-2xl border border-slate-800 bg-panel p-3.5 lg:w-80 lg:shrink-0">
       <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
         <div className="flex items-center gap-2">
           <Filter className="h-4 w-4 text-cyan-400" />

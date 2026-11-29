@@ -217,7 +217,7 @@ export function LeadsWorkspace({
   return (
     <div className="space-y-4">
       {/* Discovery Control Bar */}
-      <div className="rounded-xl border border-slate-800 bg-[#0b101b] p-4">
+      <div className="rounded-2xl border border-slate-800 bg-panel p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-100">
@@ -292,7 +292,7 @@ export function LeadsWorkspace({
       </div>
 
       {/* Exhaustive Lead Filters */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#0b101b] p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-panel p-3 text-xs">
         <input
           type="text"
           placeholder="Filter companies, domains, evidence..."
@@ -394,7 +394,7 @@ export function LeadsWorkspace({
                   className={`w-full rounded-xl border p-3.5 text-left transition ${
                     active
                       ? "border-violet-500/60 bg-violet-500/10"
-                      : "border-slate-800/90 bg-[#0b101b] hover:border-slate-700"
+                      : "border-slate-800/90 bg-panel hover:border-slate-700"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -426,14 +426,14 @@ export function LeadsWorkspace({
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
                     {lead.modalities.length === 0 && (
-                      <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-500">
+                      <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-500">
                         Modality unclear
                       </span>
                     )}
                     {lead.modalities.map((m) => (
                       <span
                         key={m}
-                        className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300"
+                        className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300"
                       >
                         {MODALITY_LABELS[m]}
                       </span>
@@ -449,7 +449,7 @@ export function LeadsWorkspace({
         </div>
 
         {/* Selected Lead CRM & Outreach Drafting */}
-        <div className="rounded-xl border border-slate-800 bg-[#0b101b] p-5 lg:col-span-7">
+        <div className="rounded-2xl border border-slate-800 bg-panel p-5 lg:col-span-7">
           {!selectedLead ? (
             <div className="flex h-64 items-center justify-center text-xs text-slate-500">
               Select a discovered company to inspect signals, contact surfaces, and draft outreach.
@@ -641,7 +641,7 @@ export function LeadsWorkspace({
                       onChange={(e) =>
                         persistLeadPatch(selectedLead, { draftedEmail: e.target.value })
                       }
-                      className="w-full rounded-lg border border-slate-800 bg-[#070a11] p-2.5 text-xs text-slate-200"
+                      className="w-full rounded-lg border border-slate-800 bg-canvas p-2.5 text-xs text-slate-200"
                     />
                   </div>
                 )}
@@ -668,7 +668,7 @@ export function LeadsWorkspace({
                       onChange={(e) =>
                         persistLeadPatch(selectedLead, { draftedLinkedinDm: e.target.value })
                       }
-                      className="w-full rounded-lg border border-slate-800 bg-[#070a11] p-2.5 text-xs text-slate-200"
+                      className="w-full rounded-lg border border-slate-800 bg-canvas p-2.5 text-xs text-slate-200"
                     />
                   </div>
                 )}

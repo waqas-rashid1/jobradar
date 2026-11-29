@@ -14,15 +14,15 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "linear-gradient(135deg, #22d3ee 0%, #34d399 100%)",
+          background: "linear-gradient(135deg, #6366f1 0%, #a855f7 100%)",
         }}
       >
         <svg width="150" height="150" viewBox="0 0 32 32">
-          <circle cx="16" cy="16" r="9.25" fill="none" stroke="#042f2e" strokeWidth="1.5" />
-          <circle cx="16" cy="16" r="5" fill="none" stroke="#042f2e" strokeWidth="1.5" />
-          <path d="M16 16 L16 6.75 A9.25 9.25 0 0 1 23.3 10.4 Z" fill="#042f2e" />
-          <circle cx="16" cy="16" r="1.7" fill="#042f2e" />
-          <circle cx="21.2" cy="12.2" r="1.35" fill="#ecfeff" />
+          <circle cx="16" cy="16" r="9.25" fill="none" stroke="#1e1b4b" strokeWidth="1.5" />
+          <circle cx="16" cy="16" r="5" fill="none" stroke="#1e1b4b" strokeWidth="1.5" />
+          <path d="M16 16 L16 6.75 A9.25 9.25 0 0 1 23.3 10.4 Z" fill="#1e1b4b" />
+          <circle cx="16" cy="16" r="1.7" fill="#1e1b4b" />
+          <circle cx="21.2" cy="12.2" r="1.35" fill="#ffffff" />
         </svg>
       </div>
     ),

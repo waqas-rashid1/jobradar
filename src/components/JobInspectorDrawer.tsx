@@ -78,7 +78,7 @@ export function JobInspectorDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-2xl flex-col border-l border-slate-800 bg-[#0b101b] shadow-2xl">
+      <div className="flex h-full w-full max-w-2xl flex-col border-l border-slate-800 bg-panel shadow-2xl">
         <div className="flex items-start justify-between border-b border-slate-800 p-5">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -102,7 +102,7 @@ export function JobInspectorDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-50"
           >
             <X className="h-5 w-5" />
           </button>
@@ -250,7 +250,7 @@ export function JobInspectorDrawer({
             href={safeHref(job.applyUrl)}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+            className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-400"
           >
             Apply Directly <ExternalLink className="h-3.5 w-3.5" />
           </a>

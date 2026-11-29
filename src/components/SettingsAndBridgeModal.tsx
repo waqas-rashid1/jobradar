@@ -99,7 +99,7 @@ export function SettingsAndBridgeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-800 bg-[#0b101b] shadow-2xl">
+      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-800 bg-panel shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
             {(
@@ -126,7 +126,7 @@ export function SettingsAndBridgeModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-50"
           >
             <X className="h-5 w-5" />
           </button>
@@ -283,7 +283,7 @@ export function SettingsAndBridgeModal({
                     onSaveLlmConfig({ ...draft, keys: trimmedKeys });
                     onClose();
                   }}
-                  className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <CheckCircle2 className="h-4 w-4" /> Save & Activate LLM
                 </button>
@@ -305,7 +305,7 @@ export function SettingsAndBridgeModal({
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <a
                     ref={bookmarkletRef}
-                    className="inline-flex cursor-grab items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 font-semibold text-slate-950 shadow"
+                    className="inline-flex cursor-grab items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 font-semibold text-white shadow"
                     onClick={(e) => e.preventDefault()}
                   >
                     ⚡ JobsRadar Clip (Drag to Bookmarks)
@@ -335,7 +335,7 @@ export function SettingsAndBridgeModal({
                     ? "On the hosted app, worker sync needs INGEST_SECRET set in the Vercel project (and a DATABASE_URL so jobs persist). Run from your computer:"
                     : "Running on Localhost: toggle 'Local Playwright' directly on the search bar OR run the standalone CLI worker to push jobs:"}
                 </p>
-                <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-[#070a11] p-3 text-[11px] text-emerald-300">
+                <pre className="mt-2 overflow-x-auto rounded-lg border border-slate-800 bg-canvas p-3 text-[11px] text-emerald-300">
                   {`npx playwright install chromium\n${isVercelEnv ? "INGEST_SECRET=<your secret> " : ""}npm run worker -- --sync ${originUrl || "<app url>"}\n# add --query "your role" to narrow; omit it to pull every role`}
                 </pre>
               </div>
