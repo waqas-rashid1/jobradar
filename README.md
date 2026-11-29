@@ -46,7 +46,7 @@ Open http://localhost:3000.
 
 ## Environment
 
-Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (10+ characters) to create the first administrator. The account is created once on first start and never overwritten, so changing the password inside the app sticks. Everything else is optional. The hosted app already has a Neon Postgres database.
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (5+ characters for this account only; other passwords need 10+) to create the first administrator. The account is created once on first start and never overwritten, so changing the password inside the app sticks. Everything else is optional. The hosted app already has a Neon Postgres database.
 
 | Variable | Used for |
 | --- | --- |

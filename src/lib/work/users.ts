@@ -53,12 +53,15 @@ export function resetReadyForTests(): void {
   (globalThis as G).__jobsradarReady = undefined;
 }
 
+const BOOTSTRAP_MIN_PASSWORD = 5;
+
 export async function bootstrapAdmin(): Promise<void> {
   const email = normalizeEmail(process.env.ADMIN_EMAIL || "");
   const password = process.env.ADMIN_PASSWORD || "";
   if (!email || !password) return;
-  if (!EMAIL_RE.test(email) || passwordProblem(password)) {
-    console.warn("[JobsRadar] ADMIN_EMAIL / ADMIN_PASSWORD are invalid (password needs 10+ characters); admin not created.");
+  // The env-created admin may use a shorter password than other accounts (set by the site owner).
+  if (!EMAIL_RE.test(email) || password.length < BOOTSTRAP_MIN_PASSWORD || password.length > 200) {
+    console.warn(`[JobsRadar] ADMIN_EMAIL / ADMIN_PASSWORD are invalid (password needs ${BOOTSTRAP_MIN_PASSWORD}+ characters); admin not created.`);
     return;
   }
   const db = await getSql();
