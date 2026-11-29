@@ -338,10 +338,10 @@ export const CONNECTOR_CATALOG: ConnectorStatusInfo[] = [
     id: "jobspresso",
     name: "Jobspresso",
     category: "open_remote",
-    cloudMode: "live_cloud",
+    cloudMode: "best_effort_cloud",
     supportsLiveStream: false,
     url: "https://jobspresso.co/",
-    notes: "Hand-picked remote jobs in tech, marketing and support from Jobspresso's public RSS.",
+    notes: "Hand-picked remote jobs in tech, marketing and support from Jobspresso's public RSS. Their firewall refuses some cloud servers, so a hosted run can come back empty.",
   },
   {
     id: "nodesk",
