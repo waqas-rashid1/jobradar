@@ -1,12 +1,16 @@
 # JobsRadar
 
-JobsRadar scans public job boards in real time, keeps only listings a Pakistan-based candidate can actually apply to (or that are worldwide), and finds companies that are hiring for data annotation and labeling.
+JobsRadar scans public job boards in real time, keeps only listings a Pakistan-based candidate can actually apply to (or that are worldwide), and finds companies that are hiring for data annotation and labeling. It is also a small company system: people sign in, track every application they send, and managers and admins see how the team is doing.
 
 **Live app:** https://globalpulse-scout.vercel.app
 
 **How to use it:** [User manual](USER_MANUAL.md)
 
 ## What it does
+
+- **Accounts and roles.** Sign-in is required. An **admin** adds and removes people and assigns managers. A **manager** follows the progress of their team. A **BD / User** searches jobs, saves or applies with one click, and keeps their own pipeline, dashboard, and CV documents. Details in the [user manual](USER_MANUAL.md#working-as-a-team).
+- **Application pipeline.** Saved, Applied, Interview, Offer, Joined, Rejected, Dropped, with a history for every change, comments, deadlines, and a duplicate warning when a teammate already applied to the same job.
+- **Dashboards.** Funnel and reply rates, weekly goal, monthly and daily activity, upcoming deadlines, and stale applications for each person. Managers get a team overview.
 
 - A normal scrape queries Greenhouse, Lever, Ashby, Himalayas, RemoteOK, Arbeitnow, Jobicy, Dice, Flexa, DiversityJobs, LinkedIn guest search, Wellfound, We Work Remotely, PowerToFly’s public jobs API, Aquent’s public jobs RSS, and Working Nomads’ public feed. Adzuna, USAJobs, and Jooble join every scrape once you add their free keys (see Environment). The connector catalog also includes Workable, SmartRecruiters, Remotive, and the browser-only boards below.
 - Filters by posted time, from under 1 second up to a custom range. "Posted" is the employer's timestamp, not the moment the scraper first saw the job.
@@ -35,16 +39,18 @@ Open http://localhost:3000.
 | `npm run dev` | Dev server |
 | `npm run build` / `npm start` | Production build and server |
 | `npm test` | Unit tests |
+| `npx tsx scripts/test-work-flow.ts` | Browser check of the admin, manager and BD flows against a running local app (needs `ADMIN_PASSWORD`) |
 | `npm run typecheck` | TypeScript check |
 | `npm run build:extension` | Regenerates `extension/reader.js` and `extension/boards.js` after changing the card reader or board list |
 | `npm run worker -- --sync http://localhost:3000` | Local Playwright scrape of boards the cloud cannot reach. Add `--query "your role"` to narrow it. |
 
 ## Environment
 
-Nothing is required to run. The hosted app already has a Neon Postgres database.
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (10+ characters) to create the first administrator. The account is created once on first start and never overwritten, so changing the password inside the app sticks. Everything else is optional. The hosted app already has a Neon Postgres database.
 
 | Variable | Used for |
 | --- | --- |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | The first admin account. Sign in with it, then add managers and BD / Users from the Admin tab. |
 | `DATABASE_URL` | `postgres://` or `postgresql://` uses Neon. `libsql://` uses Turso (`TURSO_AUTH_TOKEN`). If unset, local runs use `data/globalpulse.db` and the hosted app falls back to memory. |
 | `INGEST_SECRET` | Required on Vercel before the Playwright worker can push jobs to `/api/ingest`. Pass the same value as `--secret` or as the env var when you run the worker. |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Optional server-side LLM keys. Browser keys are stored only in that browser. |
@@ -58,3 +64,10 @@ Jobs older than 45 days are deleted when a server process starts. Lead status, n
 ## Docs
 
 Day-to-day use, filters, leads, the bookmarklet, and the worker are in the [user manual](USER_MANUAL.md).
+
+## Accounts and security notes
+
+- Passwords are hashed with scrypt. Sessions are random tokens kept in an httpOnly cookie, stored hashed, and expire after 14 days. Repeated wrong passwords are throttled.
+- Accounts are created by an admin. Nothing is emailed: the admin copies the one-time password and shares it. The person must choose their own at first sign-in.
+- A manager can read and comment on their team's applications but cannot change them. Only the owner or an admin edits an application.
+- CV files (PDF, DOC, DOCX, up to 4 MB) are stored in the database, so they survive Vercel deploys.

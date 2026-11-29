@@ -1,3 +1,4 @@
+import { requireSignedIn } from "@/lib/auth/api";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -23,7 +24,9 @@ const ConfigSchema = z.object({
     .default({}),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   const isVercel = Boolean(process.env.VERCEL);
   let ollamaOnline = false;
   if (!isVercel) {
@@ -78,6 +81,8 @@ function keysFromHeader(req: Request): LLMRuntimeConfig["keys"] {
 }
 
 export async function POST(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   try {
     const body = await req.json();
     const parsedConfig = ConfigSchema.parse(body.config ?? {});

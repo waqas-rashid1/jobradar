@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 
 /**
  * End-to-end check of the browser extension against a local fake job site and a running JobsRadar.
- *   APP_URL=http://localhost:3300 npx tsx scripts/test-extension.ts
+ *   ADMIN_EMAIL=... ADMIN_PASSWORD=... APP_URL=http://localhost:3300 npx tsx scripts/test-extension.ts
  * The fake site has: /jobs (link-less cards), /links (cards with links), and /gated, which shows a
  * check page for a few seconds the way a real board would, then the jobs once the "person" passes it.
  */
@@ -52,6 +52,16 @@ async function main() {
   });
 
   try {
+    // The app needs a signed-in person now. Sign in through the API so the context holds the session cookie.
+    const email = process.env.TEST_EMAIL || process.env.ADMIN_EMAIL;
+    const password = process.env.TEST_PASSWORD || process.env.ADMIN_PASSWORD;
+    if (!email || !password) fail("set ADMIN_EMAIL and ADMIN_PASSWORD (or TEST_EMAIL / TEST_PASSWORD) to sign in");
+    const login = await context.request.post(`${APP_URL}/api/auth/login`, {
+      data: { email, password },
+      headers: { origin: APP_URL },
+    });
+    if (!login.ok()) fail(`sign in failed with status ${login.status()}`);
+
     let worker = context.serviceWorkers()[0];
     if (!worker) worker = await context.waitForEvent("serviceworker", { timeout: 15000 });
     const extensionId = new URL(worker.url()).host;

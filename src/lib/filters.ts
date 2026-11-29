@@ -1,5 +1,6 @@
 import type { JobFilterState, JobListing, LeadFilterState, AnnotationLead } from "@/types";
 import { matchesFreshnessWindow } from "@/lib/freshness";
+import { parseSkills, scoreJob } from "@/lib/work/match";
 import { jobSearchFields, matchesSearch, parseSearchQuery, searchRelevance } from "@/lib/search";
 
 export const DEFAULT_JOB_FILTERS: JobFilterState = {
@@ -56,7 +57,9 @@ function escapeRegex(text: string): string {
 export function filterAndSortJobs(
   jobs: JobListing[],
   f: JobFilterState,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  /** Comma/line separated skills of the signed-in person; enables the "My match" sort. */
+  mySkills: string = ""
 ): JobListing[] {
   const parsedSearch = parseSearchQuery(f.search);
   const excludes = f.excludeKeywords
@@ -137,8 +140,15 @@ export function filterAndSortJobs(
       relevance.set(job.id, searchRelevance(parsedSearch, jobSearchFields(job)));
     }
   }
+  const skillList = f.sortBy === "my_match" ? parseSkills(mySkills) : [];
+  const fit = new Map<string, number>();
+  if (skillList.length > 0) for (const job of filtered) fit.set(job.id, scoreJob(job, skillList).score);
   const sorted = [...filtered];
   sorted.sort((a, b) => {
+    if (fit.size > 0) {
+      const diff = (fit.get(b.id) ?? 0) - (fit.get(a.id) ?? 0);
+      if (diff !== 0) return diff;
+    }
     if (f.sortBy === "relevance" && relevance.size > 0) {
       const diff = (relevance.get(b.id) ?? 0) - (relevance.get(a.id) ?? 0);
       if (diff !== 0) return diff;

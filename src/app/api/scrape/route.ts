@@ -1,3 +1,4 @@
+import { requireSignedIn } from "@/lib/auth/api";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CONNECTOR_MAP } from "@/lib/connectors/catalog";
@@ -44,7 +45,9 @@ const ScrapeBodySchema = z.object({
   usePlaywrightOnLocal: z.boolean().optional(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   const db = await getServerDb();
   const jobs = await db.listJobs(500);
   return NextResponse.json({
@@ -55,6 +58,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   try {
     const body = ScrapeBodySchema.parse(await req.json());
     const platforms = body.platforms.filter((p): p is PlatformId => CONNECTOR_MAP.has(p as PlatformId));

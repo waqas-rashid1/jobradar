@@ -19,6 +19,11 @@ import {
   ShieldAlert,
   Sparkles,
   Terminal,
+  KanbanSquare,
+  LayoutDashboard,
+  FileText,
+  Users,
+  ShieldCheck,
 } from "lucide-react";
 import type {
   AnnotationLead,
@@ -52,6 +57,18 @@ import { JobInspectorDrawer } from "@/components/JobInspectorDrawer";
 import { LeadsWorkspace } from "@/components/LeadsWorkspace";
 import { SettingsAndBridgeModal } from "@/components/SettingsAndBridgeModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AccountModal } from "@/components/work/AccountModal";
+import { AddApplicationModal } from "@/components/work/AddApplicationModal";
+import { AdminWorkspace } from "@/components/work/AdminWorkspace";
+import { ApplicationDrawer } from "@/components/work/ApplicationDrawer";
+import { DashboardWorkspace } from "@/components/work/DashboardWorkspace";
+import { DocumentsWorkspace } from "@/components/work/DocumentsWorkspace";
+import { PipelineWorkspace } from "@/components/work/PipelineWorkspace";
+import { TeamWorkspace } from "@/components/work/TeamWorkspace";
+import { TrackButtons } from "@/components/work/TrackButtons";
+import { api, useMyApplications } from "@/lib/work/client";
+import { parseSkills, scoreJob } from "@/lib/work/match";
+import { ROLE_LABELS, type AppStatus, type ApplicationRecord, type PublicUser } from "@/types/work";
 
 const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "greenhouse",
@@ -108,8 +125,17 @@ function downloadTextFile(filename: string, content: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-export function GlobalPulseApp() {
-  const [activeTab, setActiveTab] = useState<"jobs" | "leads">("jobs");
+type WorkTab = "jobs" | "pipeline" | "dashboard" | "documents" | "leads" | "team" | "admin";
+
+export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
+  const [user, setUser] = useState<PublicUser>(initialUser);
+  const [activeTab, setActiveTab] = useState<WorkTab>("jobs");
+  const work = useMyApplications();
+  const [appsVersion, setAppsVersion] = useState(0);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [drawerAppId, setDrawerAppId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [leads, setLeads] = useState<AnnotationLead[]>([]);
   const [filters, setFilters] = useState<JobFilterState>({
@@ -420,9 +446,89 @@ export function GlobalPulseApp() {
   }, [liveStreaming, activeQuery, mergeIncomingJobs, mergeIncomingLeads]);
 
   const filteredJobs = useMemo(
-    () => filterAndSortJobs(jobs, filters, nowMs),
-    [jobs, filters, nowMs]
+    () => filterAndSortJobs(jobs, filters, nowMs, user.skills),
+    [jobs, filters, nowMs, user.skills]
   );
+
+  // How well each visible job fits this person's skills (only the first screens are scored).
+  const matchById = useMemo(() => {
+    const skills = parseSkills(user.skills);
+    const map = new Map<string, number>();
+    if (skills.length === 0) return map;
+    for (const job of filteredJobs.slice(0, 150)) {
+      const { score } = scoreJob(job, skills);
+      if (score > 0) map.set(job.id, score);
+    }
+    return map;
+  }, [filteredJobs, user.skills]);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast((t) => (t === message ? null : t)), 6000);
+  }, []);
+
+  const bumpApps = useCallback(() => setAppsVersion((v) => v + 1), []);
+
+  /** Save a job to the pipeline, or mark it applied. Safe to press twice. */
+  const trackJob = useCallback(
+    async (job: JobListing, status: AppStatus) => {
+      try {
+        const existing = work.find(job.applyUrl, job.sourceUrl);
+        if (existing) {
+          if (status === "applied" && existing.status === "saved") {
+            await work.update(existing.id, { status: "applied" });
+            showToast("Marked as applied.");
+          } else {
+            showToast("This job is already in your pipeline.");
+          }
+        } else {
+          const result = await work.track({
+            title: job.title,
+            company: job.company,
+            location: job.locationRaw,
+            source: job.sourceLabel,
+            sourceUrl: job.sourceUrl,
+            applyUrl: job.applyUrl,
+            jobId: job.id,
+            status,
+          });
+          const who =
+            result.others.length > 0
+              ? result.others.map((o) => o.userName).join(", ")
+              : `${result.othersCount} teammate${result.othersCount === 1 ? "" : "s"}`;
+          showToast(
+            `${status === "applied" ? "Tracked as applied." : "Saved to your pipeline."}${
+              result.othersCount > 0 ? ` Heads up: ${who} already track${result.othersCount === 1 && result.others.length <= 1 ? "s" : ""} this job.` : ""
+            }`
+          );
+        }
+        bumpApps();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Could not save that job.");
+      }
+    },
+    [work, showToast, bumpApps]
+  );
+
+  const changeStatus = useCallback(
+    async (app: ApplicationRecord, status: AppStatus) => {
+      try {
+        await work.update(app.id, { status });
+        bumpApps();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "Could not change the status.");
+      }
+    },
+    [work, showToast, bumpApps]
+  );
+
+  async function signOut() {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.location.assign("/login");
+    }
+  }
 
   // Pills describe the list on screen, not everything ever scraped.
   const postedLastHourCount = useMemo(
@@ -546,42 +652,14 @@ export function GlobalPulseApp() {
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight text-slate-50">JobsRadar</h1>
                 <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                  100% Free • {isVercelEnv ? "Vercel Cloud" : "Localhost"} ({storageKind})
+                  {isVercelEnv ? "Vercel Cloud" : "Localhost"} ({storageKind})
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
-                Real-time 20+ board scraper • Pakistan/Worldwide zero-restriction filter • B2B Annotation Leads
-              </p>
+              <p className="text-[11px] text-slate-400">Find jobs, track every application, keep the team on target</p>
             </div>
           </div>
 
-          {/* Primary Workspace Tabs */}
-          <div className="flex items-center gap-1 rounded-2xl border border-slate-800 bg-panel p-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab("jobs")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === "jobs"
-                  ? "bg-cyan-500 text-white"
-                  : "text-slate-300 hover:bg-slate-800"
-              }`}
-            >
-              <Briefcase className="h-3.5 w-3.5" /> Jobs Explorer ({filteredJobs.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("leads")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                activeTab === "leads"
-                  ? "bg-violet-500 text-white"
-                  : "text-slate-300 hover:bg-slate-800"
-              }`}
-            >
-              <Radar className="h-3.5 w-3.5" /> Annotation Leads CRM ({leads.length})
-            </button>
-          </div>
-
-          {/* Live Stream & Controls */}
+          {/* Live Stream, tools and the signed-in person */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -627,12 +705,70 @@ export function GlobalPulseApp() {
             </button>
 
             <ThemeToggle />
+
+            <div className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 py-1 pr-1 pl-2.5">
+              <button
+                type="button"
+                onClick={() => setAccountOpen(true)}
+                className="flex items-center gap-2 text-left"
+                aria-label="Open your account"
+                title="Your account and skills"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-500 text-xs font-semibold text-white">
+                  {user.name.trim().charAt(0).toUpperCase() || "?"}
+                </span>
+                <span className="hidden leading-tight sm:block">
+                  <span className="block max-w-[140px] truncate text-xs font-medium text-slate-100">{user.name}</span>
+                  <span className="block text-[10px] text-slate-400">{ROLE_LABELS[user.role]}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-lg px-2 py-1.5 text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                Sign out
+              </button>
+            </div>
           </div>
         </div>
+
+        {/* Workspaces */}
+        <nav aria-label="Workspaces" className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-4 pb-2">
+          {(
+            [
+              ["jobs", `Jobs (${filteredJobs.length})`, Briefcase, true],
+              ["pipeline", `My Pipeline (${work.apps.length})`, KanbanSquare, true],
+              ["dashboard", "My Dashboard", LayoutDashboard, true],
+              ["documents", "Documents", FileText, true],
+              ["leads", `Annotation Leads (${leads.length})`, Radar, true],
+              ["team", "Team", Users, user.role !== "member"],
+              ["admin", "Admin", ShieldCheck, user.role === "admin"],
+            ] as const
+          )
+            .filter(([, , , visible]) => visible)
+            .map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                aria-current={activeTab === id ? "page" : undefined}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  activeTab === id
+                    ? id === "leads"
+                      ? "bg-violet-500 text-white"
+                      : "bg-cyan-500 text-white"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+        </nav>
       </header>
 
       <main className="mx-auto max-w-[1600px] px-4 py-4">
-        {activeTab === "jobs" ? (
+        {activeTab === "jobs" && (
           <div className="space-y-4">
             {/* Search, Natural Language LLM Filter, Direct URLs & Presets */}
             <div className="rounded-2xl border border-slate-800 bg-panel p-5 shadow-lg">
@@ -907,6 +1043,14 @@ export function GlobalPulseApp() {
                                   Annotation/RLHF
                                 </span>
                               )}
+                              {matchById.has(job.id) && (
+                                <span
+                                  title="How well this job fits the skills in your profile"
+                                  className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300"
+                                >
+                                  {matchById.get(job.id)}% match
+                                </span>
+                              )}
                             </div>
                             <h3 className="mt-2 truncate text-[15px] font-semibold tracking-tight text-slate-50 group-hover:text-cyan-300">
                               {job.title}
@@ -960,6 +1104,11 @@ export function GlobalPulseApp() {
                                 {formatSalary(job)}
                               </span>
                             )}
+                            <TrackButtons
+                              tracked={work.find(job.applyUrl, job.sourceUrl)}
+                              onSave={() => void trackJob(job, "saved")}
+                              onApplied={() => void trackJob(job, "applied")}
+                            />
                             <a
                               href={safeHref(job.applyUrl)}
                               target="_blank"
@@ -1025,6 +1174,12 @@ export function GlobalPulseApp() {
                                 : `unknown (seen ${formatLiveAge(job.firstSeenAt, nowMs)})`}
                             </td>
                             <td className="p-3 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                              <TrackButtons
+                                tracked={work.find(job.applyUrl, job.sourceUrl)}
+                                onSave={() => void trackJob(job, "saved")}
+                                onApplied={() => void trackJob(job, "applied")}
+                              />
                               <a
                                 href={safeHref(job.applyUrl)}
                                 target="_blank"
@@ -1034,6 +1189,7 @@ export function GlobalPulseApp() {
                               >
                                 Apply <ExternalLink className="h-3 w-3" />
                               </a>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1044,7 +1200,25 @@ export function GlobalPulseApp() {
               </section>
             </div>
           </div>
-        ) : (
+        )}
+
+        {activeTab === "pipeline" && (
+          <PipelineWorkspace
+            apps={work.apps}
+            loading={work.loading}
+            onOpen={(a) => setDrawerAppId(a.id)}
+            onChangeStatus={changeStatus}
+            onAdd={() => setAddOpen(true)}
+          />
+        )}
+        {activeTab === "dashboard" && <DashboardWorkspace refreshKey={appsVersion} user={user} />}
+        {activeTab === "documents" && <DocumentsWorkspace />}
+        {activeTab === "team" && user.role !== "member" && (
+          <TeamWorkspace actor={user} refreshKey={appsVersion} onOpenApplication={(a) => setDrawerAppId(a.id)} />
+        )}
+        {activeTab === "admin" && user.role === "admin" && <AdminWorkspace actor={user} />}
+
+        {activeTab === "leads" && (
           <LeadsWorkspace
             leads={leads}
             nowMs={nowMs}
@@ -1057,8 +1231,62 @@ export function GlobalPulseApp() {
         )}
       </main>
 
+      {drawerAppId && (
+        <ApplicationDrawer
+          appId={drawerAppId}
+          actor={user}
+          onClose={() => setDrawerAppId(null)}
+          onChanged={(app) => {
+            work.upsertLocal(app);
+            bumpApps();
+          }}
+          onDeleted={(id) => {
+            void work.reload();
+            bumpApps();
+            setDrawerAppId((cur) => (cur === id ? null : cur));
+          }}
+        />
+      )}
+
+      {addOpen && (
+        <AddApplicationModal
+          onClose={() => setAddOpen(false)}
+          onCreate={async (input) => {
+            const result = await work.track(input as never);
+            bumpApps();
+            if (result.othersCount > 0) {
+              showToast(
+                `Heads up: ${result.others.length > 0 ? result.others.map((o) => o.userName).join(", ") : `${result.othersCount} teammate(s)`} already track this job.`
+              );
+            }
+            return result;
+          }}
+        />
+      )}
+
+      {(accountOpen || user.mustChangePassword) && (
+        <AccountModal
+          user={user}
+          forced={user.mustChangePassword}
+          onClose={() => setAccountOpen(false)}
+          onUser={setUser}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed right-4 bottom-4 z-[60] max-w-sm rounded-xl border border-slate-700 bg-panel px-4 py-3 text-xs text-slate-100 shadow-2xl"
+        >
+          {toast}
+        </div>
+      )}
+
       <JobInspectorDrawer
         job={selectedJob}
+        tracked={selectedJob ? work.find(selectedJob.applyUrl, selectedJob.sourceUrl) : null}
+        onTrack={trackJob}
+        match={selectedJob ? matchById.get(selectedJob.id) : undefined}
         nowMs={nowMs}
         llmConfig={llmConfig}
         onClose={() => setSelectedJob(null)}

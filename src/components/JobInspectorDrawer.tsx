@@ -15,9 +15,16 @@ import { formatSalary } from "@/lib/format";
 import { formatLiveAge, formatPostedAge } from "@/lib/freshness";
 import { postLlm } from "@/lib/llm/client";
 import { safeHref } from "@/lib/net/safe-url";
+import { TrackButtons } from "@/components/work/TrackButtons";
+import type { AppStatus, ApplicationRecord } from "@/types/work";
 
 interface JobInspectorDrawerProps {
   job: JobListing | null;
+  /** The signed-in person's application for this job, if any. */
+  tracked: ApplicationRecord | null;
+  onTrack: (job: JobListing, status: AppStatus) => void;
+  /** 0-100 fit with the person's skills, when they have set skills. */
+  match?: number;
   nowMs: number;
   llmConfig: LLMRuntimeConfig;
   onClose: () => void;
@@ -26,6 +33,9 @@ interface JobInspectorDrawerProps {
 
 export function JobInspectorDrawer({
   job,
+  tracked,
+  onTrack,
+  match,
   nowMs,
   llmConfig,
   onClose,
@@ -237,7 +247,11 @@ export function JobInspectorDrawer({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-slate-800 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 p-4">
+          {match !== undefined && (
+            <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">{match}% match with your skills</span>
+          )}
+          <TrackButtons size="md" tracked={tracked} onSave={() => job && onTrack(job, "saved")} onApplied={() => job && onTrack(job, "applied")} />
           <a
             href={safeHref(job.sourceUrl)}
             target="_blank"

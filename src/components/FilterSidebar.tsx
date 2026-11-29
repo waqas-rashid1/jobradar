@@ -628,6 +628,7 @@ export function FilterSidebar({
               className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
             >
               <option value="relevance">Best Match</option>
+              <option value="my_match">My Skills Match</option>
               <option value="newest">Newest First</option>
               <option value="salary_desc">Highest Salary</option>
               <option value="geo_confidence">Best Global/PK Confidence</option>

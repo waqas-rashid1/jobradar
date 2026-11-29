@@ -1,9 +1,12 @@
+import { requireSignedIn } from "@/lib/auth/api";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { errorResponse, forbidden, isSameOriginRequest } from "@/lib/net/request-guard";
 import { getServerDb } from "@/lib/storage/server-db";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   const db = await getServerDb();
   const leads = await db.listLeads(300);
   return NextResponse.json({ leads, storage: db.kind });
@@ -20,6 +23,8 @@ const PatchSchema = z.object({
 });
 
 export async function PATCH(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   if (!isSameOriginRequest(req)) return forbidden();
   try {
     const body = PatchSchema.parse(await req.json());

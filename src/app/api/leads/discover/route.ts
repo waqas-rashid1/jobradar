@@ -1,3 +1,4 @@
+import { requireSignedIn } from "@/lib/auth/api";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -29,6 +30,8 @@ const DiscoverSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   try {
     const body = DiscoverSchema.parse(await req.json().catch(() => ({})));
     const db = await getServerDb();

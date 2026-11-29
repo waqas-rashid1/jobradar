@@ -4,16 +4,41 @@ JobsRadar is a job search desk and a small CRM for companies that need data anno
 
 Your browser keeps a copy of jobs, leads, and LLM settings. The server keeps a shared copy in Postgres, so a scrape on one device shows up for others. Lead status you set in the browser is also saved on the server when that lead already exists there.
 
-## The two workspaces
+## Signing in and the workspaces
 
-The top bar has two tabs.
+You need an account. Your admin creates it and gives you a one-time password; JobsRadar asks you to choose your own the first time you sign in. Click your name (top right) to set your **skills** and change your password.
 
-- **Jobs Explorer** searches and filters job listings.
-- **Annotation Leads CRM** finds companies that look like they need labeling, RLHF, or data-ops help, and lets you track outreach.
+The top bar has these tabs. Which ones you see depends on your role.
+
+- **Jobs** searches and filters job listings. Each card has **Save** and **I applied**, and a **% match** when you have set skills. Sort by **My Skills Match** to put the best fits first.
+- **My Pipeline** is your own list of applications, as a board or a table. Add jobs found anywhere with **Add application**.
+- **My Dashboard** shows your numbers: funnel, weekly goal, activity, deadlines, and applications that have gone quiet.
+- **Documents** keeps your CVs and cover letters (PDF, DOC or DOCX, up to 4 MB).
+- **Annotation Leads** finds companies that look like they need labeling, RLHF, or data-ops help, and lets you track outreach.
+- **Team** (managers and admins) follows each person's progress.
+- **Admin** (admins only) adds, removes, and organises people.
 
 **Live Pulse** (top right) keeps a stream open. New jobs and leads that match the last search you submitted appear without another click. The number next to it is how long the last check took. Pause it if you do not want the list to keep growing.
 
 **LLM** opens the model switcher. **Playwright & Clip** opens the bookmarklet and the local-browser scraper.
+
+## Working as a team
+
+### BD / User
+1. Find a job in **Jobs**, or paste a link in **My Pipeline > Add application** and press **Read link** to fill in the title and company.
+2. Press **I applied** when you apply, or **Save** to come back later. Saved jobs can have an **Apply by** date; the dashboard warns you before it passes.
+3. Open any application to change its status (Interview, Offer, Joined, Rejected, Dropped), attach the CV you used, add notes and a cover letter, and read the history.
+4. If a teammate already tracks the same job you get a heads-up. Nothing is blocked; it is so two people do not send the same company two applications.
+
+Your dashboard counts an application the day you mark it applied. The weekly goal is the number of applications in the last 7 days against the goal your admin or manager set.
+
+### Manager
+**Team** lists each person who reports to you with their pipeline, last 7 days against goal, interview rate, and last activity. Click a person to read their dashboard, applications, and documents. You can leave a comment on any of their applications; you cannot edit them. The same page flags jobs that more than one person is chasing.
+
+### Admin
+**Admin** is the people list. Add a person with a name, email, role, manager, and weekly goal; a one-time password is shown once for you to share. You can change roles and managers, set goals, deactivate (keeps the data, blocks sign-in), reset a password, or delete someone for good, which also deletes their applications and documents. You cannot demote, deactivate or delete yourself, or the last active admin.
+
+Nobody is emailed. Share passwords privately.
 
 ## Finding jobs
 
@@ -201,6 +226,7 @@ Keys stay in this browser. Each request sends them in a header so the server can
 
 ## Limits worth knowing
 
+- Skill match compares your listed skills with each job's tags and text. It is a quick signal, not a reading of your CV.
 - A geo badge is a reading of the text, not a promise the employer will accept a Pakistan-based applicant. Open the card and read the evidence.
 - A salary appears only when the posting states one. Funding amounts, headcount, and years are not treated as pay.
 - Cloud scrapes can return nothing from a source that rate-limits or blocks automated requests. The connector matrix says so instead of pretending the source is healthy.

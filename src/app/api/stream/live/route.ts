@@ -1,3 +1,4 @@
+import { requireSignedIn } from "@/lib/auth/api";
 import { fetchJsonSafe } from "@/lib/connectors/http-utils";
 import { fetchLinkedInGuest } from "@/lib/connectors/boards-cloud";
 import {
@@ -24,6 +25,8 @@ function sseEvent(event: string, payload: unknown): string {
 }
 
 export async function GET(req: Request) {
+  const guard = await requireSignedIn(req);
+  if (guard instanceof Response) return guard;
   const { searchParams } = new URL(req.url);
   const query = (searchParams.get("query") || "").trim().slice(0, MAX_QUERY_CHARS);
   const intervalMs = Math.min(10_000, Math.max(900, Number(searchParams.get("intervalMs")) || 2000));
