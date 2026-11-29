@@ -176,8 +176,15 @@ export interface NewUserInput {
   password?: string;
 }
 
-export async function createUser(actor: PublicUser, input: NewUserInput): Promise<{ user: PublicUser; tempPassword: string | null }> {
-  requireAdmin(actor);
+export async function createUser(actor: PublicUser, rawInput: NewUserInput): Promise<{ user: PublicUser; tempPassword: string | null }> {
+  // Managers add BD / User accounts to their own team. Admins add anyone, under any manager.
+  let input = rawInput;
+  if (actor.role === "manager") {
+    if (rawInput.role !== "member") throw forbiddenError("Managers can add BD / User accounts only.");
+    input = { ...rawInput, managerId: actor.id };
+  } else {
+    requireAdmin(actor);
+  }
   const email = normalizeEmail(input.email);
   const name = input.name.trim();
   if (!EMAIL_RE.test(email) || email.length > 200) throw badRequest("Enter a valid email address.");

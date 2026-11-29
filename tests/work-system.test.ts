@@ -161,9 +161,19 @@ describe("sign-in and sessions", () => {
 });
 
 describe("user management (admin)", () => {
-  it("lets only admins add people", async () => {
-    await expect(createUser(manager, { email: "x@example.com", name: "Xavier", role: "member" })).rejects.toThrow(/admin/i);
+  it("lets only admins and managers add people, and members only add BD / Users", async () => {
     await expect(createUser(alice, { email: "x@example.com", name: "Xavier", role: "member" })).rejects.toThrow(/admin/i);
+    await expect(createUser(manager, { email: "x@example.com", name: "Xavier", role: "manager" })).rejects.toThrow(/BD \/ User/);
+    await expect(createUser(manager, { email: "x@example.com", name: "Xavier", role: "admin" })).rejects.toThrow(/BD \/ User/);
+  });
+
+  it("puts a manager's new member on their own team, whatever manager was asked for", async () => {
+    const { user } = await createUser(manager, { email: "team-new@example.com", name: "Team New", role: "member", managerId: otherManager.id, weeklyGoal: 12 });
+    expect(user.managerId).toBe(manager.id);
+    expect(user.weeklyGoal).toBe(12);
+    expect((await listUsers(manager)).map((u) => u.id)).toContain(user.id);
+    expect((await listUsers(otherManager)).map((u) => u.id)).not.toContain(user.id);
+    await expect(createUser(manager, { email: "team-new@example.com", name: "Dup", role: "member" })).rejects.toThrow(/already/);
   });
 
   it("generates a one-time password and flags it for change", async () => {

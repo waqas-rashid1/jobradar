@@ -83,6 +83,13 @@ async function main() {
   await mg.getByRole("button", { name: /^Team$/ }).click();
   await mg.getByText(`Bilal BD ${tag}`).first().waitFor({ timeout: 15000 });
   ok("Manager sees team member in Team tab");
+  // The manager adds a second team member from the Team tab.
+  const newBd = `New BD ${tag}`;
+  await mg.getByLabel("Name", { exact: true }).fill(newBd);
+  await mg.getByLabel("Email (their login)").fill(`n${tag}@example.com`);
+  await mg.getByRole("button", { name: "Add person" }).click();
+  await mg.getByText(newBd).first().waitFor({ timeout: 15000 });
+  ok("Manager added a team member from the Team tab");
   await shot(mg, "5-manager-team");
   await mg.getByText(`Bilal BD ${tag}`).first().click();
   await mg.getByText("E2E Data Annotator").first().waitFor({ timeout: 10000 });

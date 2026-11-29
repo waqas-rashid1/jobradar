@@ -1,36 +1,14 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Check, Copy, KeyRound, Trash2, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { KeyRound, Trash2 } from "lucide-react";
 import { api } from "@/lib/work/client";
-import { ROLES, ROLE_LABELS, type PublicUser, type Role } from "@/types/work";
-import { dangerButton, Field, formatWhen, ghostButton, inputClass, Notice, Panel, primaryButton } from "@/components/work/ui";
+import { ROLES, ROLE_LABELS, type PublicUser } from "@/types/work";
+import { AddPersonPanel, Secret } from "@/components/work/AddPersonPanel";
+import { dangerButton, formatWhen, ghostButton, Notice, Panel } from "@/components/work/ui";
 
 interface Props {
   actor: PublicUser;
-}
-
-function Secret({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Notice tone="ok">
-      <p className="mb-1.5">{label}</p>
-      <div className="flex items-center gap-2">
-        <code className="rounded-md bg-slate-950 px-2 py-1 font-mono text-sm tracking-wide text-emerald-300 select-all">{value}</code>
-        <button
-          type="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(value);
-            setCopied(true);
-          }}
-          className={ghostButton}
-        >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <p className="mt-1.5 text-[11px] opacity-80">Shown once. Share it with them privately; they will be asked to choose their own at first sign-in.</p>
-    </Notice>
-  );
 }
 
 export function AdminWorkspace({ actor }: Props) {
@@ -39,13 +17,6 @@ export function AdminWorkspace({ actor }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ label: string; value: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [role, setRole] = useState<Role>("member");
-  const [managerId, setManagerId] = useState("");
-  const [goal, setGoal] = useState("10");
-  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -63,28 +34,6 @@ export function AdminWorkspace({ actor }: Props) {
 
   const managers = users.filter((u) => u.role === "manager" && u.active);
   const nameOf = (id: string | null) => users.find((u) => u.id === id)?.name ?? "";
-
-  async function create(e: React.FormEvent) {
-    e.preventDefault();
-    setCreating(true);
-    setError(null);
-    setSecret(null);
-    try {
-      const res = await api<{ user: PublicUser; tempPassword: string | null }>("/api/admin/users", {
-        method: "POST",
-        json: { email, name, role, managerId: role === "member" && managerId ? managerId : null, weeklyGoal: Number(goal) },
-      });
-      if (res.tempPassword) setSecret({ label: `One-time password for ${res.user.name} (${res.user.email}):`, value: res.tempPassword });
-      setEmail("");
-      setName("");
-      setManagerId("");
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add that person.");
-    } finally {
-      setCreating(false);
-    }
-  }
 
   async function patch(user: PublicUser, body: Record<string, unknown>, after?: (r: { tempPassword: string | null }) => void) {
     setBusyId(user.id);
@@ -119,45 +68,7 @@ export function AdminWorkspace({ actor }: Props) {
       {error && <Notice tone="error">{error}</Notice>}
       {secret && <Secret {...secret} />}
 
-      <Panel>
-        <h2 className="mb-3 flex items-center gap-1.5 text-sm font-semibold text-slate-50">
-          <UserPlus className="h-4 w-4 text-cyan-300" /> Add a person
-        </h2>
-        <form onSubmit={create} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          <Field label="Name">
-            <input required value={name} onChange={(e) => setName(e.target.value)} className={inputClass} maxLength={100} />
-          </Field>
-          <Field label="Email (their login)">
-            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} maxLength={200} />
-          </Field>
-          <Field label="Role">
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={inputClass}>
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Reports to">
-            <select value={managerId} onChange={(e) => setManagerId(e.target.value)} disabled={role !== "member"} className={inputClass}>
-              <option value="">{role === "member" ? "No manager yet" : "Not applicable"}</option>
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Weekly goal">
-            <input type="number" min={0} max={500} value={goal} onChange={(e) => setGoal(e.target.value)} className={inputClass} />
-          </Field>
-          <button type="submit" disabled={creating} className={primaryButton}>
-            {creating ? "Adding..." : "Add person"}
-          </button>
-        </form>
-        <p className="mt-2 text-[11px] text-slate-500">A one-time password is generated for them. Nothing is emailed: copy it and send it yourself.</p>
-      </Panel>
+      <AddPersonPanel actor={actor} managers={managers} onCreated={load} />
 
       <Panel className="p-0">
         <div className="overflow-x-auto">

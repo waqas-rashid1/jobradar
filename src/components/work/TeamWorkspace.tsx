@@ -13,6 +13,7 @@ import {
   type PublicUser,
   type TeamMemberSummary,
 } from "@/types/work";
+import { AddPersonPanel } from "@/components/work/AddPersonPanel";
 import { DashboardView } from "@/components/work/DashboardView";
 import { PipelineWorkspace } from "@/components/work/PipelineWorkspace";
 import { formatDay, formatWhen, ghostButton, inputClass, Notice, Panel, StatusBadge, STATUS_STYLE } from "@/components/work/ui";
@@ -183,6 +184,7 @@ export function TeamWorkspace({ actor, onOpenApplication, refreshKey }: Props) {
   const { members, totals, duplicates } = data;
   return (
     <div className="space-y-4">
+      {actor.role === "manager" && <AddPersonPanel actor={actor} onCreated={() => setTick((t) => t + 1)} />}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         <div className="rounded-2xl border border-slate-800 bg-panel p-4 shadow-sm">
           <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">

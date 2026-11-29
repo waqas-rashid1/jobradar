@@ -33,7 +33,7 @@ The top bar has these tabs. Which ones you see depends on your role.
 Your dashboard counts an application the day you mark it applied. The weekly goal is the number of applications in the last 7 days against the goal your admin or manager set.
 
 ### Manager
-**Team** lists each person who reports to you with their pipeline, last 7 days against goal, interview rate, and last activity. Click a person to read their dashboard, applications, and documents. You can leave a comment on any of their applications; you cannot edit them. The same page flags jobs that more than one person is chasing.
+**Team** lists each person who reports to you with their pipeline, last 7 days against goal, interview rate, and last activity. To add someone, use **Add a team member** at the top: enter their name and email (and weekly goal). They join your team as a BD / User and get a one-time password to share with them. You can only add BD / Users to your own team; your admin handles other roles and moving people between teams. Click a person to read their dashboard, applications, and documents. You can leave a comment on any of their applications; you cannot edit them. The same page flags jobs that more than one person is chasing.
 
 ### Admin
 **Admin** is the people list. Add a person with a name, email, role, manager, and weekly goal; a one-time password is shown once for you to share. You can change roles and managers, set goals, deactivate (keeps the data, blocks sign-in), reset a password, or delete someone for good, which also deletes their applications and documents. You cannot demote, deactivate or delete yourself, or the last active admin.

@@ -16,11 +16,12 @@ const Body = z.object({
 /** Admins see everyone; managers see themselves and their team; members only themselves. */
 export const GET = authed(async ({ user }) => NextResponse.json({ users: await listUsers(user) }));
 
+/** Admins add anyone. Managers add BD / User accounts to their own team (enforced in createUser). */
 export const POST = authed(
   async ({ req, user }) => {
     const body = Body.parse(await req.json());
     const result = await createUser(user, { ...body, password: body.password || undefined });
     return NextResponse.json(result, { status: 201 });
   },
-  { roles: ["admin"] }
+  { roles: ["admin", "manager"] }
 );
