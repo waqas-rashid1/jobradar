@@ -18,4 +18,9 @@ export const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "powertofly",
   "aquent",
   "workingnomads",
+  "remotefirstjobs",
+  "jobspresso",
+  "nodesk",
+  "larajobs",
+  "hn_hiring",
 ];

@@ -1,3 +1,10 @@
+import {
+  fetchHnHiring,
+  fetchJobspresso,
+  fetchLaraJobs,
+  fetchNoDesk,
+  fetchRemoteFirstJobs,
+} from "@/lib/connectors/more-boards";
 import type { JobListing, PlatformId, ScrapeRunResult } from "@/types";
 import { CONNECTOR_MAP } from "@/lib/connectors/catalog";
 import {
@@ -107,6 +114,16 @@ async function runSingleCloudConnector(
       return { jobs: await fetchWeWorkRemotely(query) };
     case "workingnomads":
       return { jobs: await fetchWorkingNomads() };
+    case "remotefirstjobs":
+      return { jobs: await fetchRemoteFirstJobs(query), message: "Public JSON API" };
+    case "jobspresso":
+      return { jobs: await fetchJobspresso(query), message: "Public RSS" };
+    case "nodesk":
+      return { jobs: await fetchNoDesk(query), message: "Public RSS" };
+    case "larajobs":
+      return { jobs: await fetchLaraJobs(query), message: "Public RSS" };
+    case "hn_hiring":
+      return { jobs: await fetchHnHiring(query), message: "Hacker News hiring thread" };
     case "adzuna":
     case "usajobs":
     case "jooble": {

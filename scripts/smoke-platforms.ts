@@ -19,6 +19,11 @@ const PLATFORMS: PlatformId[] = [
   "powertofly",
   "aquent",
   "workingnomads",
+  "remotefirstjobs",
+  "jobspresso",
+  "nodesk",
+  "larajobs",
+  "hn_hiring",
 ];
 
 async function main() {

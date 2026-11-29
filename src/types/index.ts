@@ -95,7 +95,12 @@ export type PlatformId =
   | "workingnomads"
   | "adzuna"
   | "usajobs"
-  | "jooble";
+  | "jooble"
+  | "remotefirstjobs"
+  | "jobspresso"
+  | "nodesk"
+  | "larajobs"
+  | "hn_hiring";
 
 export interface JobListing {
   id: string;

@@ -90,6 +90,11 @@ const DEFAULT_SCRAPE_PLATFORMS: PlatformId[] = [
   "powertofly",
   "aquent",
   "workingnomads",
+  "remotefirstjobs",
+  "jobspresso",
+  "nodesk",
+  "larajobs",
+  "hn_hiring",
 ];
 
 // These boards reject server requests, so they only work through a real local browser.

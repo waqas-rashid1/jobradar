@@ -3,7 +3,7 @@ import { companyKey } from "@/lib/dedup";
 
 /** Hosts that belong to platforms, not to the company being described. */
 const PLATFORM_HOSTS =
-  /(^|\.)(linkedin\.com|ycombinator\.com|huggingface\.co|github\.com|github\.io|greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|indeed\.com|glassdoor\.com|ziprecruiter\.com|dice\.com|wellfound\.com|himalayas\.app|remoteok\.com|remotive\.com|jobicy\.com|weworkremotely\.com|arbeitnow\.com|workatastartup\.com|google\.com|youtube\.com|twitter\.com|x\.com|medium\.com|substack\.com|notion\.site|bit\.ly)$/i;
+  /(^|\.)(linkedin\.com|ycombinator\.com|huggingface\.co|github\.com|github\.io|greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|indeed\.com|glassdoor\.com|ziprecruiter\.com|dice\.com|wellfound\.com|himalayas\.app|remoteok\.com|remotive\.com|jobicy\.com|weworkremotely\.com|remotefirstjobs\.com|jobspresso\.co|nodesk\.co|larajobs\.com|arbeitnow\.com|workatastartup\.com|google\.com|youtube\.com|twitter\.com|x\.com|medium\.com|substack\.com|notion\.site|bit\.ly)$/i;
 
 export function isPlatformHost(domain: string): boolean {
   return !domain || PLATFORM_HOSTS.test(domain);

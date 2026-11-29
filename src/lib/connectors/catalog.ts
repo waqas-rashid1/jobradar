@@ -323,6 +323,53 @@ export const CONNECTOR_CATALOG: ConnectorStatusInfo[] = [
     url: "https://jooble.org/api/about",
     notes: "Official job-search API. Runs once JOOBLE_API_KEY is set (free key).",
   },
+
+  // More free sources with public APIs or RSS feeds
+  {
+    id: "remotefirstjobs",
+    name: "Remote First Jobs",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://remotefirstjobs.com/",
+    notes: "Free public JSON API of remote-first companies, refreshed every 10 minutes, with exact publish times. Every job links back to Remote First Jobs.",
+  },
+  {
+    id: "jobspresso",
+    name: "Jobspresso",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://jobspresso.co/",
+    notes: "Hand-picked remote jobs in tech, marketing and support from Jobspresso's public RSS.",
+  },
+  {
+    id: "nodesk",
+    name: "NoDesk",
+    category: "open_remote",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://nodesk.co/remote-jobs/",
+    notes: "Remote jobs listed on NoDesk, from its public RSS feed.",
+  },
+  {
+    id: "larajobs",
+    name: "LaraJobs",
+    category: "niche_url",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://larajobs.com/",
+    notes: "Laravel and PHP jobs from LaraJobs' public RSS, with company, location, type, salary and tags.",
+  },
+  {
+    id: "hn_hiring",
+    name: "HN Who is hiring",
+    category: "niche_url",
+    cloudMode: "live_cloud",
+    supportsLiveStream: false,
+    url: "https://news.ycombinator.com/submitted?id=whoishiring",
+    notes: "Company posts in the monthly Hacker News hiring thread, read through the free HN search API. Company and role come from the post's first line, so a few can be imperfect.",
+  },
 ];
 
 export const CONNECTOR_MAP = new Map<PlatformId, ConnectorStatusInfo>(
