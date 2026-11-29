@@ -6,6 +6,7 @@ interface DbDriver {
   kind: "neon" | "turso" | "sqlite_local" | "memory";
   upsertJobs: (jobs: JobListing[]) => Promise<number>;
   listJobs: (limit?: number) => Promise<JobListing[]>;
+  countJobs: () => Promise<number>;
   upsertLeads: (leads: AnnotationLead[]) => Promise<number>;
   listLeads: (limit?: number) => Promise<AnnotationLead[]>;
   updateLeadStatus: (
@@ -88,6 +89,10 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
       }));
       for (let i = 0; i < stmts.length; i += BATCH) await client.batch(stmts.slice(i, i + BATCH), "write");
       return jobs.length;
+    },
+    async countJobs() {
+      const res = await client.execute(`SELECT COUNT(*) AS n FROM jobs`);
+      return Number(res.rows[0]?.n ?? 0);
     },
     async listJobs(limit = 500) {
       const res = await client.execute({
@@ -199,6 +204,10 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
       }
       return jobs.length;
     },
+    async countJobs() {
+      const rows = await sql`SELECT COUNT(*)::int AS n FROM jobs`;
+      return Number(rows[0]?.n ?? 0);
+    },
     async listJobs(limit = 500) {
       const rows = await sql`
         SELECT payload FROM jobs ORDER BY COALESCE(published_at, first_seen_at) DESC LIMIT ${limit}
@@ -257,6 +266,9 @@ function getMemoryDriver(): DbDriver {
         memJobs.set(j.id, prev ? { ...j, firstSeenAt: prev.firstSeenAt || j.firstSeenAt } : j);
       }
       return jobs.length;
+    },
+    async countJobs() {
+      return memJobs.size;
     },
     async listJobs(limit = 500) {
       return Array.from(memJobs.values())

@@ -52,6 +52,7 @@ Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (5+ characters for this account only; oth
 | --- | --- |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | The first admin account. Sign in with it, then add managers and BD / Users from the Admin tab. |
 | `DATABASE_URL` | `postgres://` or `postgresql://` uses Neon. `libsql://` uses Turso (`TURSO_AUTH_TOKEN`). If unset, local runs use `data/globalpulse.db` and the hosted app falls back to memory. |
+| `CRON_SECRET` | Protects `/api/cron/scrape`, the scheduled server scrape. Vercel Cron sends it automatically (once a day, see `vercel.json`). Unset, the endpoint refuses every request. |
 | `INGEST_SECRET` | Required on Vercel before the Playwright worker can push jobs to `/api/ingest`. Pass the same value as `--secret` or as the env var when you run the worker. |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Optional server-side LLM keys. Browser keys are stored only in that browser. |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY` | Optional. Free key from [developer.adzuna.com](https://developer.adzuna.com/). Adds Adzuna to every scrape. `ADZUNA_COUNTRY` is a two-letter market code (default `us`). |
@@ -64,6 +65,13 @@ Jobs older than 45 days are deleted when a server process starts. Lead status, n
 ## Docs
 
 Day-to-day use, filters, leads, the bookmarklet, and the worker are in the [user manual](USER_MANUAL.md).
+
+## Keeping the shared list fresh
+
+- **Scheduled:** `vercel.json` runs `/api/cron/scrape` daily (01:00 UTC). Vercel's free plan allows one scheduled run per day.
+- **On use:** while anyone has the app open it asks the server to refresh, and the server scrapes only if its last good run is over 15 minutes old and none is running. Jobs found this way are saved for everyone.
+- **More often:** call `GET /api/cron/scrape` with `Authorization: Bearer $CRON_SECRET` from any scheduler (GitHub Actions, cron-job.org, a server cron). Each run is recorded in the `scrape_runs` table and shown in the About window.
+- The **Live Pulse** badge shows when the live stream last checked and how many jobs it added to your list this session. Live Pulse jobs stay in your browser; the scrapes above are what fill the shared database.
 
 ## Accounts and security notes
 

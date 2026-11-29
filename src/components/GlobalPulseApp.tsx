@@ -69,6 +69,7 @@ import { PipelineWorkspace } from "@/components/work/PipelineWorkspace";
 import { TeamWorkspace } from "@/components/work/TeamWorkspace";
 import { TrackButtons } from "@/components/work/TrackButtons";
 import { api, useMyApplications } from "@/lib/work/client";
+import type { ScrapeRunInfo } from "@/types/work";
 import { parseSkills, scoreJob } from "@/lib/work/match";
 import { ROLE_LABELS, type AppStatus, type ApplicationRecord, type PublicUser } from "@/types/work";
 
@@ -140,6 +141,10 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
   const [drawerAppId, setDrawerAppId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [jobs, setJobs] = useState<JobListing[]>([]);
+  const jobsRef = useRef<JobListing[]>([]);
+  useEffect(() => {
+    jobsRef.current = jobs;
+  }, [jobs]);
   const [leads, setLeads] = useState<AnnotationLead[]>([]);
   const [filters, setFilters] = useState<JobFilterState>({
     ...DEFAULT_JOB_FILTERS,
@@ -157,6 +162,12 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
   const [scraping, setScraping] = useState(false);
   const [liveStreaming, setLiveStreaming] = useState(true);
   const [streamLatencyMs, setStreamLatencyMs] = useState<number | null>(null);
+  // Live Pulse health: when the last check landed, how many jobs it brought that were new to this list.
+  const [lastPulseAt, setLastPulseAt] = useState<number | null>(null);
+  const [streamState, setStreamState] = useState<"connecting" | "live" | "reconnecting">("connecting");
+  const [newThisSession, setNewThisSession] = useState({ total: 0, fresh: 0 });
+  // The most recent server-side scrape into the shared database (scheduled or visit-triggered).
+  const [serverRun, setServerRun] = useState<ScrapeRunInfo | null>(null);
   const [usePlaywrightLocal, setUsePlaywrightLocal] = useState(false);
   const [isVercelEnv, setIsVercelEnv] = useState(false);
   const [storageKind, setStorageKind] = useState<string>("initializing");
@@ -382,6 +393,7 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
         if (cancelled) return;
         if (srvJobsRes.storage) setStorageKind(srvJobsRes.storage);
         if (typeof srvJobsRes.isVercel === "boolean") setIsVercelEnv(srvJobsRes.isVercel);
+        if (srvJobsRes.lastRun) setServerRun(srvJobsRes.lastRun);
         if (Array.isArray(srvJobsRes.jobs) && srvJobsRes.jobs.length > 0) {
           mergeIncomingJobs(srvJobsRes.jobs);
         } else if (localJobs.length === 0) {
@@ -415,10 +427,24 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
     const es = new EventSource(url);
     eventSourceRef.current = es;
 
+    es.onopen = () => setStreamState("live");
+    es.onerror = () => setStreamState("reconnecting");
+
     es.addEventListener("jobs", (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
-        if (Array.isArray(parsed.jobs)) mergeIncomingJobs(parsed.jobs);
+        if (Array.isArray(parsed.jobs)) {
+          // "New" means not already in the list, so the counter shows what this session actually added.
+          const known = new Set(jobsRef.current.map((j) => j.dedupKey));
+          const fresh = new Map<string, JobListing>();
+          for (const j of parsed.jobs as JobListing[]) if (!known.has(j.dedupKey)) fresh.set(j.dedupKey, j);
+          if (fresh.size > 0) {
+            const dayAgo = Date.now() - 86_400_000;
+            const recent = [...fresh.values()].filter((j) => j.publishedAt && Date.parse(j.publishedAt) >= dayAgo).length;
+            setNewThisSession((c) => ({ total: c.total + fresh.size, fresh: c.fresh + recent }));
+          }
+          mergeIncomingJobs(parsed.jobs);
+        }
       } catch {
         // ignore
       }
@@ -436,6 +462,8 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
     es.addEventListener("pulse", (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data);
+        setLastPulseAt(Date.now());
+        setStreamState("live");
         if (typeof parsed.latencyMs === "number") setStreamLatencyMs(parsed.latencyMs);
       } catch {
         // ignore
@@ -471,6 +499,47 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
   }, []);
 
   const bumpApps = useCallback(() => setAppsVersion((v) => v + 1), []);
+
+  // Keep the shared list fresh while someone has the app open: the server scrapes only when its last good
+  // run is more than 15 minutes old, so this costs nothing when the data is already current.
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const res = await api<{ ran: boolean; run: ScrapeRunInfo | null }>("/api/scrape/refresh", { method: "POST" });
+        if (cancelled) return;
+        if (res.run) setServerRun(res.run);
+        if (res.ran && res.run?.status === "ok" && res.run.added > 0) {
+          const srv = await api<{ jobs: JobListing[] }>("/api/scrape");
+          if (cancelled) return;
+          mergeIncomingJobs(srv.jobs);
+          showToast(`The server just collected ${res.run.added} new job${res.run.added === 1 ? "" : "s"}.`);
+        }
+      } catch {
+        // a failed background refresh must never disturb the page
+      }
+    };
+    void refresh();
+    const id = window.setInterval(refresh, 15 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [hydrated, mergeIncomingJobs, showToast]);
+
+  const pulseAgeS = lastPulseAt === null ? null : Math.max(0, Math.round((nowMs - lastPulseAt) / 1000));
+  const pulseStale = streamState === "reconnecting" || (pulseAgeS !== null && pulseAgeS > 20);
+  const pulseTitle = [
+    "Live Pulse checks Hacker News, Jobicy, Himalayas, Remote OK, LinkedIn and a rotating company board every couple of seconds while this page is open.",
+    streamLatencyMs !== null ? `The last check took ${streamLatencyMs} ms.` : "",
+    `${newThisSession.total} job${newThisSession.total === 1 ? "" : "s"} new to your list this session (${newThisSession.fresh} posted in the last 24 hours).`,
+    serverRun?.finishedAt
+      ? `Server scrape ${serverRun.status === "ok" ? `added ${serverRun.added} new` : "failed"} at ${new Date(serverRun.finishedAt).toLocaleTimeString()}.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   /** Save a job to the pipeline, or mark it applied. Safe to press twice. */
   const trackJob = useCallback(
@@ -667,6 +736,7 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
             <button
               type="button"
               onClick={() => setLiveStreaming((s) => !s)}
+              title={pulseTitle}
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium ${
                 liveStreaming
                   ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
@@ -680,8 +750,17 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
               />
               {liveStreaming ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
               <span>Live Pulse</span>
-              {streamLatencyMs !== null && (
-                <span className="tabular-nums opacity-75">{streamLatencyMs}ms</span>
+              {liveStreaming ? (
+                <span className={`tabular-nums ${pulseStale ? "text-amber-300" : "opacity-75"}`}>
+                  {streamState === "reconnecting" ? "reconnecting..." : pulseAgeS === null ? "connecting..." : `checked ${pulseAgeS}s ago`}
+                </span>
+              ) : (
+                <span className="opacity-75">paused</span>
+              )}
+              {newThisSession.total > 0 && (
+                <span className="rounded-full bg-emerald-500/25 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-emerald-200">
+                  +{newThisSession.total} new
+                </span>
               )}
             </button>
 

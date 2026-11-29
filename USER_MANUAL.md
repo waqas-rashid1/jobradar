@@ -20,6 +20,8 @@ The top bar has these tabs. Which ones you see depends on your role.
 
 **Live Pulse** (top right) keeps a stream open. New jobs and leads that match the last search you submitted appear without another click. The number next to it is how long the last check took. Pause it if you do not want the list to keep growing.
 
+The Live Pulse button shows **checked Ns ago** (when the stream last looked at the sources; it turns amber if it falls behind or is reconnecting) and **+N new**, the jobs added to your list since you opened the page. Hover it for how many of those were posted in the last 24 hours, because the stream also sends older listings it has not shown you yet. Jobs found by Live Pulse live in your browser. The server also collects jobs for everyone once a day and whenever someone opens JobsRadar and the shared list is over 15 minutes old.
+
 The **i** icon (top right) opens **About**, which lists every platform JobsRadar is attached to, how each one connects (live from the cloud, best effort, needs your browser, or needs an API key), which ones the Live Pulse checks, and how many of the jobs on your screen came from each. The list is built from the connector catalog, so new platforms show up there automatically.
 
 **LLM** opens the model switcher. **Playwright & Clip** opens the bookmarklet and the local-browser scraper.

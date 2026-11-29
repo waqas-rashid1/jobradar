@@ -140,3 +140,19 @@ export interface DuplicateGroup {
   company: string;
   people: { userId: string; userName: string; status: AppStatus }[];
 }
+
+/** One server-side scrape that saved jobs to the shared database. */
+export interface ScrapeRunInfo {
+  id: string;
+  trigger: "cron" | "auto";
+  status: "running" | "ok" | "error";
+  startedAt: string;
+  finishedAt: string | null;
+  /** Jobs the scrape returned. */
+  found: number;
+  /** Jobs that were not in the shared database before this run. */
+  added: number;
+  sourcesOk: number;
+  sourcesTotal: number;
+  error: string | null;
+}

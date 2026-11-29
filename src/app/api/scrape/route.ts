@@ -4,6 +4,8 @@ import { z } from "zod";
 import { CONNECTOR_MAP } from "@/lib/connectors/catalog";
 import { runUnifiedScrape } from "@/lib/connectors/orchestrator";
 import { errorResponse, MAX_QUERY_CHARS } from "@/lib/net/request-guard";
+import { DEFAULT_SCRAPE_PLATFORMS } from "@/lib/scrape/defaults";
+import { lastScrapeRun } from "@/lib/scrape/scheduled";
 import { getServerDb } from "@/lib/storage/server-db";
 import type { PlatformId } from "@/types";
 
@@ -14,24 +16,7 @@ const ScrapeBodySchema = z.object({
   platforms: z
     .array(z.string().max(40))
     .max(60)
-    .default([
-      "greenhouse",
-      "lever",
-      "ashby",
-      "himalayas",
-      "remoteok",
-      "arbeitnow",
-      "jobicy",
-      "dice",
-      "flexa",
-      "diversityjobs",
-      "linkedin",
-      "wellfound",
-      "weworkremotely",
-      "powertofly",
-      "aquent",
-      "workingnomads",
-    ]),
+    .default([...DEFAULT_SCRAPE_PLATFORMS]),
   customUrls: z
     .array(
       z
@@ -50,8 +35,10 @@ export async function GET(req: Request) {
   if (guard instanceof Response) return guard;
   const db = await getServerDb();
   const jobs = await db.listJobs(500);
+  const lastRun = await lastScrapeRun().catch(() => null);
   return NextResponse.json({
     jobs,
+    lastRun,
     storage: db.kind,
     isVercel: Boolean(process.env.VERCEL),
   });

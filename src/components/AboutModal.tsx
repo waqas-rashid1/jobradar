@@ -5,13 +5,15 @@ import { ExternalLink } from "lucide-react";
 import { api } from "@/lib/work/client";
 import { CONNECTOR_GROUPS, connectorGroup, type ConnectorGroup } from "@/lib/connectors/status";
 import type { ConnectorStatusInfo, JobListing } from "@/types";
-import { Modal, Notice } from "@/components/work/ui";
+import type { ScrapeRunInfo } from "@/types/work";
+import { formatWhen, Modal, Notice } from "@/components/work/ui";
 
 interface ConnectorsResponse {
   connectors: ConnectorStatusInfo[];
   keyedSources: string[];
   configuredKeyedSources: string[];
   livePulseSources: string[];
+  lastRun: ScrapeRunInfo | null;
   environment: string;
 }
 
@@ -126,6 +128,26 @@ export function AboutModal({ jobs, onClose }: { jobs: JobListing[]; onClose: () 
                 </section>
               );
             })}
+
+            <section className="rounded-xl border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+              <h3 className="text-xs font-semibold text-slate-100">Background collection</h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                {data.lastRun?.finishedAt ? (
+                  data.lastRun.status === "ok" ? (
+                    <>
+                      The server last collected jobs <span className="text-slate-200">{formatWhen(data.lastRun.finishedAt)}</span>: {data.lastRun.found} found,{" "}
+                      <span className="text-slate-200">{data.lastRun.added} new</span>, {data.lastRun.sourcesOk} of {data.lastRun.sourcesTotal} platforms answered (
+                      {data.lastRun.trigger === "cron" ? "scheduled run" : "started by a visit"}).
+                    </>
+                  ) : (
+                    <>The last server run ({formatWhen(data.lastRun.finishedAt)}) failed: {data.lastRun.error || "unknown error"}. The next visit will try again.</>
+                  )
+                ) : (
+                  "The server has not collected jobs on its own yet."
+                )}{" "}
+                It runs once a day on a schedule, and again whenever someone opens JobsRadar and the shared list is more than 15 minutes old. Those jobs are saved for everyone.
+              </p>
+            </section>
 
             <p className="text-[11px] text-slate-500">
               "On screen" counts the jobs currently loaded in your list. The Live Pulse tag marks platforms the live stream checks while this page is open.

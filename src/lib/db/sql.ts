@@ -48,6 +48,19 @@ const SCHEMA: string[] = [
     count INTEGER NOT NULL,
     first_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS scrape_runs (
+    id TEXT PRIMARY KEY,
+    trigger TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    found INTEGER NOT NULL DEFAULT 0,
+    added INTEGER NOT NULL DEFAULT 0,
+    sources_ok INTEGER NOT NULL DEFAULT 0,
+    sources_total INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS scrape_runs_started ON scrape_runs(started_at)`,
   `CREATE TABLE IF NOT EXISTS applications (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,

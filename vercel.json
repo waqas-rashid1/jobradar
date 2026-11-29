@@ -13,6 +13,18 @@
     },
     "src/app/api/leads/discover/route.ts": {
       "maxDuration": 60
+    },
+    "src/app/api/cron/scrape/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/scrape/refresh/route.ts": {
+      "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/scrape",
+      "schedule": "0 1 * * *"
+    }
+  ]
 }
