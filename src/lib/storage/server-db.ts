@@ -15,6 +15,18 @@ interface DbDriver {
   ) => Promise<boolean>;
 }
 
+/**
+ * Postgres JSON rejects NUL characters and unpaired surrogates (for example a description cut in the middle
+ * of an emoji), which would fail a whole batch of jobs. Replace them before storing; valid text is untouched.
+ */
+export function toPayload(value: unknown): string {
+  return JSON.stringify(value, (_key, v) =>
+    typeof v === "string"
+      ? v.replace(/\u0000/g, "").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD")
+      : v
+  );
+}
+
 type LeadUserFields = Pick<AnnotationLead, "pipelineStatus" | "notes" | "draftedEmail" | "draftedLinkedinDm">;
 
 /** Re-discovering a company must not wipe what the user already did with that lead. */
@@ -85,7 +97,7 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
                     '$.firstSeenAt',
                     COALESCE(json_extract(jobs.payload, '$.firstSeenAt'), json_extract(excluded.payload, '$.firstSeenAt'))
                   )`,
-        args: [job.id, job.dedupKey, job.publishedAt ?? null, job.firstSeenAt, JSON.stringify(job)],
+        args: [job.id, job.dedupKey, job.publishedAt ?? null, job.firstSeenAt, toPayload(job)],
       }));
       for (let i = 0; i < stmts.length; i += BATCH) await client.batch(stmts.slice(i, i + BATCH), "write");
       return jobs.length;
@@ -123,7 +135,7 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
                 ON CONFLICT(id) DO UPDATE SET
                   urgency_score = MAX(leads.urgency_score, excluded.urgency_score),
                   payload = excluded.payload`,
-              args: [lead.id, lead.urgencyScore, lead.firstSeenAt, JSON.stringify(lead)],
+              args: [lead.id, lead.urgencyScore, lead.firstSeenAt, toPayload(lead)],
             };
           }),
           "write"
@@ -148,7 +160,7 @@ async function initLibsqlDriver(url: string, authToken?: string, kind: "turso" |
       const updated = { ...current, ...patch };
       await client.execute({
         sql: `UPDATE leads SET payload = ? WHERE id = ?`,
-        args: [JSON.stringify(updated), id],
+        args: [toPayload(updated), id],
       });
       return true;
     },
@@ -191,7 +203,7 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
             ${c.map((j) => j.dedupKey)}::text[],
             ${c.map((j) => j.publishedAt ?? null)}::text[],
             ${c.map((j) => j.firstSeenAt)}::text[],
-            ${c.map((j) => JSON.stringify(j))}::text[]
+            ${c.map((j) => toPayload(j))}::text[]
           ) AS t(id, dedup_key, published_at, first_seen_at, payload)
           ON CONFLICT (id) DO UPDATE SET
             published_at = COALESCE(EXCLUDED.published_at, jobs.published_at),
@@ -232,7 +244,7 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
             ${c.map((l) => l.id)}::text[],
             ${c.map((l) => l.urgencyScore)}::int[],
             ${c.map((l) => l.firstSeenAt)}::text[],
-            ${c.map((l) => JSON.stringify(l))}::text[]
+            ${c.map((l) => toPayload(l))}::text[]
           ) AS t(id, urgency_score, first_seen_at, payload)
           ON CONFLICT (id) DO UPDATE SET
             urgency_score = GREATEST(leads.urgency_score, EXCLUDED.urgency_score),
@@ -251,7 +263,7 @@ async function initNeonDriver(url: string): Promise<DbDriver> {
       const rows = await sql`SELECT payload FROM leads WHERE id = ${id}`;
       if (rows.length === 0) return false;
       const updated = { ...(rows[0].payload as AnnotationLead), ...patch };
-      await sql`UPDATE leads SET payload = ${JSON.stringify(updated)}::jsonb WHERE id = ${id}`;
+      await sql`UPDATE leads SET payload = ${toPayload(updated)}::jsonb WHERE id = ${id}`;
       return true;
     },
   };
