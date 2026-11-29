@@ -1,4 +1,4 @@
-const DEFAULT_APP = "https://globalpulse-scout.vercel.app";
+const DEFAULT_APP = "https://jobradar-scout.vercel.app";
 const $ = (id) => document.getElementById(id);
 
 function boardUrl(board, query) {

@@ -104,7 +104,7 @@ async function callOpenRouter(apiKey: string, model: string, prompt: string): Pr
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
-      "HTTP-Referer": "https://globalpulse-scout.vercel.app",
+      "HTTP-Referer": "https://jobradar-scout.vercel.app",
       "X-Title": "JobsRadar",
     },
     body: JSON.stringify({

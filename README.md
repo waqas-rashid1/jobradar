@@ -2,7 +2,7 @@
 
 JobsRadar scans public job boards in real time, keeps only listings a Pakistan-based candidate can actually apply to (or that are worldwide), and finds companies that are hiring for data annotation and labeling. It is also a small company system: people sign in, track every application they send, and managers and admins see how the team is doing.
 
-**Live app:** https://globalpulse-scout.vercel.app
+**Live app:** https://jobradar-scout.vercel.app
 
 **How to use it:** [User manual](USER_MANUAL.md)
 

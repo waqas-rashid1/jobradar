@@ -98,7 +98,7 @@ describe("visible job cards", () => {
   });
 
   it("embeds the card reader in the bookmarklet", () => {
-    const href = buildBrowserBookmarklet("https://globalpulse-scout.vercel.app");
+    const href = buildBrowserBookmarklet("https://jobradar-scout.vercel.app");
     const source = decodeURIComponent(href);
     expect(source).toContain("data-job-card-id");
     expect(source).not.toContain("__name");

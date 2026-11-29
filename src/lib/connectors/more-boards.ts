@@ -19,7 +19,7 @@ function matchesQuery(query: string, hay: string): boolean {
 
 /** These sources publish feeds for others to read, and some refuse disguised clients, so identify honestly. */
 const FEED_HEADERS = {
-  "User-Agent": "JobsRadar/1.0 (job search tool; +https://globalpulse-scout.vercel.app)",
+  "User-Agent": "JobsRadar/1.0 (job search tool; +https://jobradar-scout.vercel.app)",
   Accept: "application/rss+xml, application/xml, application/json, text/xml, */*",
 };
 

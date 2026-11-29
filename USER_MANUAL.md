@@ -1,6 +1,6 @@
 # JobsRadar user manual
 
-JobsRadar is a job search desk and a small CRM for companies that need data annotation. Use the hosted app at https://globalpulse-scout.vercel.app, or run it yourself (see the [README](README.md)).
+JobsRadar is a job search desk and a small CRM for companies that need data annotation. Use the hosted app at https://jobradar-scout.vercel.app, or run it yourself (see the [README](README.md)).
 
 Your browser keeps a copy of jobs, leads, and LLM settings. The server keeps a shared copy in Postgres, so a scrape on one device shows up for others. Lead status you set in the browser is also saved on the server when that lead already exists there.
 
@@ -205,7 +205,7 @@ Useful flags:
 
 - `--headed true` shows the browser.
 - `--platforms indeed,glassdoor` limits which boards run.
-- `--sync https://globalpulse-scout.vercel.app` pushes into the hosted app. The hosted ingest endpoint stays off until `INGEST_SECRET` is set on the project. Then run with `--secret <that value>` or export `INGEST_SECRET`.
+- `--sync https://jobradar-scout.vercel.app` pushes into the hosted app. The hosted ingest endpoint stays off until `INGEST_SECRET` is set on the project. Then run with `--secret <that value>` or export `INGEST_SECRET`.
 
 On localhost, the checkbox **Local Playwright** on the search bar includes these boards in a normal scrape. That checkbox is hidden on the hosted site, because Vercel cannot run a browser.
 

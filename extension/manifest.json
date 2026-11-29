@@ -18,6 +18,7 @@
     "*://*.workforgood.org/*",
     "*://*.aapc.com/*",
     "*://*.turing.com/*",
+    "https://jobradar-scout.vercel.app/*",
     "https://globalpulse-scout.vercel.app/*",
     "http://localhost/*",
     "http://127.0.0.1/*"
