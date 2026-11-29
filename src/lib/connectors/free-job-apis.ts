@@ -235,6 +235,9 @@ export async function fetchJooble(query: string): Promise<JobListing[]> {
 
 // ---------------------------------------------------------------- shared
 
+/** Sources that only run once their free API key is configured. Add new keyed sources here too. */
+export const KEYED_SOURCES: PlatformId[] = ["adzuna", "usajobs", "jooble"];
+
 /** Keyed sources that run automatically once their environment variables exist. */
 export function configuredKeyedSources(): PlatformId[] {
   const out: PlatformId[] = [];

@@ -24,6 +24,7 @@ import {
   FileText,
   Users,
   ShieldCheck,
+  Info,
 } from "lucide-react";
 import type {
   AnnotationLead,
@@ -57,6 +58,7 @@ import { JobInspectorDrawer } from "@/components/JobInspectorDrawer";
 import { LeadsWorkspace } from "@/components/LeadsWorkspace";
 import { SettingsAndBridgeModal } from "@/components/SettingsAndBridgeModal";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { AboutModal } from "@/components/AboutModal";
 import { AccountModal } from "@/components/work/AccountModal";
 import { AddApplicationModal } from "@/components/work/AddApplicationModal";
 import { AdminWorkspace } from "@/components/work/AdminWorkspace";
@@ -133,6 +135,7 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
   const work = useMyApplications();
   const [appsVersion, setAppsVersion] = useState(0);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [drawerAppId, setDrawerAppId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -704,6 +707,16 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
               <Terminal className="h-3.5 w-3.5 text-amber-400" /> Playwright & Clip
             </button>
 
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              aria-label="About: platforms jobs come from"
+              title="About: which platforms jobs come from"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-slate-50"
+            >
+              <Info className="h-4 w-4" />
+            </button>
+
             <ThemeToggle />
 
             <div className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 py-1 pr-1 pl-2.5">
@@ -1231,6 +1244,8 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
           />
         )}
       </main>
+
+      {aboutOpen && <AboutModal jobs={jobs} onClose={() => setAboutOpen(false)} />}
 
       {drawerAppId && (
         <ApplicationDrawer

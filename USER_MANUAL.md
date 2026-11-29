@@ -20,6 +20,8 @@ The top bar has these tabs. Which ones you see depends on your role.
 
 **Live Pulse** (top right) keeps a stream open. New jobs and leads that match the last search you submitted appear without another click. The number next to it is how long the last check took. Pause it if you do not want the list to keep growing.
 
+The **i** icon (top right) opens **About**, which lists every platform JobsRadar is attached to, how each one connects (live from the cloud, best effort, needs your browser, or needs an API key), which ones the Live Pulse checks, and how many of the jobs on your screen came from each. The list is built from the connector catalog, so new platforms show up there automatically.
+
 **LLM** opens the model switcher. **Playwright & Clip** opens the bookmarklet and the local-browser scraper.
 
 ## Working as a team
