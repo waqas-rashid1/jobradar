@@ -1055,12 +1055,13 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
                             <h3 className="mt-2 truncate text-[15px] font-semibold tracking-tight text-slate-50 group-hover:text-cyan-300">
                               {job.title}
                             </h3>
-                            <p className="truncate text-xs text-slate-400">
-                              {job.company} • {job.locationRaw}
-                            </p>
+                            <p className="truncate text-xs text-slate-400">{job.locationRaw}</p>
                           </div>
 
                           <div className="shrink-0 text-right">
+                            <div className="mb-1 max-w-[220px] truncate text-xs font-semibold text-slate-100" title={job.company || undefined}>
+                              {job.company || <span className="font-normal text-slate-500">Company not stated</span>}
+                            </div>
                             {job.publishedAt ? (
                               <>
                                 <div className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
