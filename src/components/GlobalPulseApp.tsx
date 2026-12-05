@@ -165,7 +165,16 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
   const [selectedJob, setSelectedJob] = useState<JobListing | null>(null);
 
   const [scraping, setScraping] = useState(false);
-  const [liveStreaming, setLiveStreaming] = useState(true);
+  // Live Pulse is opt-in: each open stream keeps a server function running, so it only starts when clicked.
+  const [liveStreaming, setLiveStreaming] = useState(false);
+  // The stream pauses while the tab is hidden, so a forgotten tab costs nothing.
+  const [tabVisible, setTabVisible] = useState(true);
+  useEffect(() => {
+    const onVisibility = () => setTabVisible(document.visibilityState !== "hidden");
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
   const [streamLatencyMs, setStreamLatencyMs] = useState<number | null>(null);
   // Live Pulse health: when the last check landed, how many jobs it brought that were new to this list.
   const [lastPulseAt, setLastPulseAt] = useState<number | null>(null);
@@ -422,7 +431,7 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
   // SSE Live Real-Time Stream (< 1s detection)
   const eventSourceRef = useRef<EventSource | null>(null);
   useEffect(() => {
-    if (!liveStreaming) {
+    if (!liveStreaming || !tabVisible) {
       eventSourceRef.current?.close();
       eventSourceRef.current = null;
       return;
@@ -479,7 +488,7 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
       es.close();
       eventSourceRef.current = null;
     };
-  }, [liveStreaming, activeQuery, mergeIncomingJobs, mergeIncomingLeads]);
+  }, [liveStreaming, tabVisible, activeQuery, mergeIncomingJobs, mergeIncomingLeads]);
 
   const filteredJobs = useMemo(
     () => filterAndSortJobs(jobs, filters, nowMs, user.skills),
@@ -505,33 +514,9 @@ export function GlobalPulseApp({ user: initialUser }: { user: PublicUser }) {
 
   const bumpApps = useCallback(() => setAppsVersion((v) => v + 1), []);
 
-  // Keep the shared list fresh while someone has the app open: the server scrapes only when its last good
-  // run is more than 15 minutes old, so this costs nothing when the data is already current.
-  useEffect(() => {
-    if (!hydrated) return;
-    let cancelled = false;
-    const refresh = async () => {
-      try {
-        const res = await api<{ ran: boolean; run: ScrapeRunInfo | null }>("/api/scrape/refresh", { method: "POST" });
-        if (cancelled) return;
-        if (res.run) setServerRun(res.run);
-        if (res.ran && res.run?.status === "ok" && res.run.added > 0) {
-          const srv = await api<{ jobs: JobListing[] }>("/api/scrape");
-          if (cancelled) return;
-          mergeIncomingJobs(srv.jobs);
-          showToast(`The server just collected ${res.run.added} new job${res.run.added === 1 ? "" : "s"}.`);
-        }
-      } catch {
-        // a failed background refresh must never disturb the page
-      }
-    };
-    void refresh();
-    const id = window.setInterval(refresh, 15 * 60_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [hydrated, mergeIncomingJobs, showToast]);
+  // The shared list is refreshed every 30 minutes by the GitHub Actions scrape, not by visitors.
+  // The last run is still shown on load from GET /api/scrape.
+
 
   const pulseAgeS = lastPulseAt === null ? null : Math.max(0, Math.round((nowMs - lastPulseAt) / 1000));
   const pulseStale = streamState === "reconnecting" || (pulseAgeS !== null && pulseAgeS > 20);
